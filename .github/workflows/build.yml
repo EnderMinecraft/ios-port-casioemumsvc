@@ -190,6 +190,15 @@ jobs:
         if-no-files-found: error
         archive: false
 
+    - name: Cache iOS Build
+      if: matrix.platform == 'ios'
+      uses: actions/cache@v4
+      with:
+        path: build-ios
+        key: ios-ninja-${{ hashFiles('CMakeLists.txt', 'CasioEmuMsvc/CMakeLists.txt', 'ios/build-ios.sh', '.gitmodules') }}
+        restore-keys: |
+          ios-ninja-
+
     - name: Build iOS IPA (TrollStore & LiveContainer)
       if: matrix.platform == 'ios'
       run: |
