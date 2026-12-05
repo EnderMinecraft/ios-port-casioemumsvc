@@ -176,7 +176,7 @@ set(ASMJIT_STATIC ON CACHE BOOL "Build AsmJit as a static library")
 set(ASMJIT_BUILD_TEST OFF CACHE BOOL "Disable AsmJit tests")
 set(ASMJIT_BUILD_EXAMPLES OFF CACHE BOOL "Disable AsmJit examples")
 
-if(NOT CASIOEMU_WEB)
+if(NOT CASIOEMU_WEB AND NOT IOS)
     message(STATUS "Attempting to add subdirectory: ${ASMJIT_DIR}")
     if(EXISTS "${ASMJIT_DIR}/CMakeLists.txt")
         message(STATUS "Found ${ASMJIT_DIR}/CMakeLists.txt")
@@ -309,13 +309,15 @@ else()
         ${MAIN_SOURCES_GUI}
         ${MAIN_SOURCES_ROP}
         ${MAIN_SOURCES_IMGUI}
-        ${MAIN_SOURCES_JIT}
         ${MAIN_SOURCES_PERIPHERAL}
         ${MAIN_SOURCES_PLUGIN}
         ${MAIN_SOURCES_STARTUP}
     )
 endif()
 
+if(NOT CASIOEMU_WEB AND NOT IOS)
+    list(APPEND MAIN_SOURCES ${MAIN_SOURCES_JIT})
+endif()
 list(APPEND MAIN_SOURCES ${MAIN_SOURCES_EPS6800_CORE})
 
 # target_sources(main PRIVATE ${MAIN_SOURCES})
@@ -511,9 +513,10 @@ elseif(BUILD_EXECUTABLE)
     target_link_libraries(${TARGET_NAME} PRIVATE
         SDL2::SDL2
         SDL2_image::SDL2_image-static
-        #CpuFeatures::cpu_features
-        asmjit::asmjit
     )
+    if(NOT IOS)
+        target_link_libraries(${TARGET_NAME} PRIVATE asmjit::asmjit)
+    endif()
     find_package(CURL QUIET)
     if(NOT CURL_FOUND)
         include(FetchContent)

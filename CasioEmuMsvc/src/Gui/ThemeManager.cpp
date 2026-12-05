@@ -264,9 +264,7 @@ void ThemeManager::UpdateUIScale() {
 	buttonHeight = 36.0f * touchScale;
 	minColumnWidth = 55.0f * fontScale;
 	labelWidth = 85.0f * fontScale;
-	return;
-#endif
-
+#else
 	float densityDpi = GetDensityDpi();
 	float densityScale = densityDpi / 160.0f;
 
@@ -333,6 +331,7 @@ void ThemeManager::UpdateUIScale() {
 	}
 
 	style.FramePadding.y = std::max(buttonHeight * 0.1f, 0.85f);
+#endif
 }
 
 // ============================================================================
