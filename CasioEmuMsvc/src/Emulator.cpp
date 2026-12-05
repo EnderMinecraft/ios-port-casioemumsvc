@@ -266,7 +266,7 @@ namespace casioemu {
 			SDL_WINDOWPOS_UNDEFINED,
 			width, height,
 #ifdef CASIOEMU_IOS
-			SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+			SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE); // no HIGHDPI: the emulator/ImGui render path assumes window size == drawable size
 #else
 			SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
 #endif
@@ -435,7 +435,7 @@ namespace casioemu {
 				SDL_WINDOWPOS_UNDEFINED,
 				width, height,
 #ifdef CASIOEMU_IOS
-				SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+				SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE); // no HIGHDPI: the emulator/ImGui render path assumes window size == drawable size
 #else
 				SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
 #endif
