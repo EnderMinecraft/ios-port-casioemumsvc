@@ -17,6 +17,7 @@
 #include "Gui/imgui/imgui_internal.h"
 #ifdef CASIOEMU_IOS
 #include "TouchMouseTranslator.h"
+#include "Ext/IosPlatform.h"
 #endif
 #include "Gui/imgui/imgui_impl_sdl2.h"
 #include "Gui/imgui/imgui_impl_sdlrenderer2.h"
@@ -1438,8 +1439,12 @@ namespace casioemu {
 #ifdef CASIOEMU_MOBILE
 			ThemeManager::Instance().UpdateUIScale();
 			auto& tm = ThemeManager::Instance();
-			float scaledWidth = tm.windowWidth;
-			float scaledHeight = tm.windowHeight;
+			float iosTop = 0.0f, iosBottom = 0.0f, iosLeft = 0.0f, iosRight = 0.0f;
+#ifdef CASIOEMU_IOS
+			casioemu::ios::GetSafeAreaInsets(iosTop, iosBottom, iosLeft, iosRight);
+#endif
+			float scaledWidth = std::max(240.0f, tm.windowWidth - iosLeft - iosRight);
+			float scaledHeight = std::max(240.0f, tm.windowHeight - iosTop - iosBottom);
 			float fontScale = tm.fontScale;
 			float padding = tm.padding;
 			float buttonHeight = tm.buttonHeight;
@@ -1461,7 +1466,14 @@ namespace casioemu {
 			float tableHeight = 300.0f;
 			float buttonWidth = 200.0f;
 #endif
+#ifdef CASIOEMU_IOS
+			ImGui::SetNextWindowPos(ImVec2(iosLeft, iosTop), ImGuiCond_Always);
+			ImGui::SetNextWindowSize(ImVec2(scaledWidth, scaledHeight), ImGuiCond_Always);
+			ImGui::Begin("StartupUI.Title"_lc, nullptr,
+				ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking);
+#else
 			ImGui::Begin("StartupUI.Title"_lc);
+#endif
 #ifdef CASIOEMU_MOBILE
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(padding * 1.5f, padding));
@@ -2175,8 +2187,10 @@ StartupSelection sui_loop() {
 			ImGui_ImplSDLRenderer2_NewFrame();
 			ImGui_ImplSDL2_NewFrame();
 			ImGui::NewFrame();
+#ifndef CASIOEMU_IOS
 			ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
 			ImGui::SetNextWindowDockID(ImGui::GetCurrentContext()->DockContext.Nodes.Data[0].key, ImGuiCond_FirstUseEver); // TODO: ????????
+#endif
 			ui.Render();
 			// static std::once_flag size_once;
 			// std::call_once(size_once, []() {

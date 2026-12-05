@@ -3,6 +3,10 @@
 #include "Emulator.hpp"
 #include "LabelFile.h"
 #include "ThemeManager.h"
+#include <algorithm>
+#ifdef CASIOEMU_IOS
+#include "Ext/IosPlatform.h"
+#endif
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
 
@@ -53,7 +57,24 @@ public:
 			ImGui::SetNextWindowFocus();
 			bring_to_front_requested = false;
 		}
+#ifdef CASIOEMU_IOS
+		{
+			const ImVec2 disp = ImGui::GetIO().DisplaySize;
+			float iosTop = 0.0f, iosBottom = 0.0f, iosLeft = 0.0f, iosRight = 0.0f;
+			casioemu::ios::GetSafeAreaInsets(iosTop, iosBottom, iosLeft, iosRight);
+			const float minY = std::max(static_cast<float>(top_bar_size) + 4.0f, iosTop + 8.0f);
+			const float maxW = std::max(240.0f, disp.x - iosLeft - iosRight - 16.0f);
+			const float maxH = std::max(200.0f, disp.y - minY - iosBottom - 8.0f);
+			const ImVec2 clampedSize(
+				std::min(inital_size.x, maxW),
+				std::min(inital_size.y, maxH));
+			ImGui::SetNextWindowSize(clampedSize, ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowPos(ImVec2(iosLeft + 8.0f, minY), ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f, 160.0f), ImVec2(maxW, maxH));
+		}
+#else
 		ImGui::SetNextWindowSize(inital_size, ImGuiCond_FirstUseEver);
+#endif
 #ifdef CASIOEMU_CORE_WEB
 		if (ImGui::Begin(name, nullptr, flags)) {
 #else
