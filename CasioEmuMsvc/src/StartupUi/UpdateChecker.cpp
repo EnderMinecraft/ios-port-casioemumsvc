@@ -1,6 +1,6 @@
 #include "UpdateChecker.h"
 #include "Config.hpp"
-#include "../../../McpPlugin/json.hpp"
+#include "json.hpp"
 #ifndef __ANDROID__
 #include <curl/curl.h>
 #else

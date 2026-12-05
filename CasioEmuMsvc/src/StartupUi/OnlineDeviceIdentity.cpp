@@ -1,6 +1,6 @@
 #include "OnlineDeviceIdentity.h"
 
-#include "../../../McpPlugin/json.hpp"
+#include "json.hpp"
 #include "Ext/Crypto.hpp"
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
