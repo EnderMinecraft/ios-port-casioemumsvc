@@ -571,6 +571,9 @@ elseif(BUILD_EXECUTABLE)
         find_library(UT_FRAMEWORK UniformTypeIdentifiers REQUIRED)
         find_library(SECURITY_FRAMEWORK Security REQUIRED)
         find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+        # SDL_image (static) uses ImageIO (CGImageSource*) for PNG/JPEG decoding on iOS.
+        find_library(IMAGEIO_FRAMEWORK ImageIO REQUIRED)
+        find_library(MOBILECORESERVICES_FRAMEWORK MobileCoreServices)
         target_link_libraries(${TARGET_NAME} PRIVATE
             SDL2::SDL2main
             -lpthread
@@ -588,6 +591,8 @@ elseif(BUILD_EXECUTABLE)
             ${UT_FRAMEWORK}
             ${SECURITY_FRAMEWORK}
             ${COREFOUNDATION_FRAMEWORK}
+            ${IMAGEIO_FRAMEWORK}
+            ${MOBILECORESERVICES_FRAMEWORK}
         )
     elseif(APPLE)
         find_library(APPKIT_FRAMEWORK AppKit)
@@ -635,6 +640,14 @@ if(NOT ANDROID AND NOT IOS AND NOT CASIOEMU_WEB)
 endif()
 
 file(GLOB LOCALE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/locales/*.lc")
+
+if(APPLE AND BUILD_EXECUTABLE AND NOT CASIOEMU_WEB)
+    # Objective-C++ sources use ARC (blocks / delegates / static strong refs).
+    file(GLOB CASIOEMU_OBJCXX_SOURCES "${SOURCE_DIR}/Ext/*.mm")
+    set_source_files_properties(${CASIOEMU_OBJCXX_SOURCES} PROPERTIES
+        LANGUAGE OBJCXX
+        COMPILE_FLAGS "-fobjc-arc")
+endif()
 
 if(ANDROID)
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
