@@ -145,6 +145,34 @@ static bool IsPointInImGuiWindow(float x, float y) {
 	return false;
 }
 
+static bool IsPointInImGuiScrollableArea(float x, float y) {
+	ImGuiContext* ctx = ImGui::GetCurrentContext();
+	if (!ctx || ImGui::IsAnyItemActive()) {
+		return false;
+	}
+	const ImVec2 p(x, y);
+	for (int i = ctx->Windows.Size - 1; i >= 0; --i) {
+		ImGuiWindow* win = ctx->Windows[i];
+		if (!win || !win->WasActive || win->Hidden) {
+			continue;
+		}
+		if (win->Flags & ImGuiWindowFlags_NoMouseInputs) {
+			continue;
+		}
+		if (!win->OuterRectClipped.Contains(p)) {
+			continue;
+		}
+		if (!(win->Flags & ImGuiWindowFlags_NoTitleBar) && y < win->Pos.y + win->TitleBarHeight()) {
+			return false;
+		}
+		if (win->ScrollbarY && x >= win->Pos.x + win->Size.x - ctx->Style.ScrollbarSize * 1.5f) {
+			return false;
+		}
+		return win->ScrollMax.y > 0.0f;
+	}
+	return false;
+}
+
 static Uint32 GetEventWindowId(const SDL_Event& event) {
 	switch (event.type) {
 	case SDL_WINDOWEVENT:
@@ -336,6 +364,9 @@ int main(int argc, char* argv[]) {
 			return IsPointInImGuiWindow(x, y);
 #endif
 		});
+	touchTranslator.SetScrollHitTest([](float x, float y) -> bool {
+		return IsPointInImGuiScrollableArea(x, y);
+	});
 #endif
 	bool guiCreated = false;
 	auto frame_event = SDL_RegisterEvents(1);

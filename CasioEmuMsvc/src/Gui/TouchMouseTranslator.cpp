@@ -23,6 +23,10 @@ void TouchMouseTranslator::SetWindowId(Uint32 windowId) {
 	windowId_ = windowId;
 }
 
+void TouchMouseTranslator::SetScrollHitTest(ScrollHitTest scrollHitTest) {
+	scrollHitTest_ = std::move(scrollHitTest);
+}
+
 bool TouchMouseTranslator::HandleEvent(const SDL_Event& event,
 	int windowW, int windowH) {
 	switch (event.type) {
@@ -54,6 +58,9 @@ bool TouchMouseTranslator::HandleFingerDown(
 			hitImGui ? TouchTarget::ImGui : TouchTarget::Emulator;
 
 		StartFinger(primary_, finger.fingerId, x, y, target);
+		if (target == TouchTarget::ImGui) {
+			EmitMouseMotion(target, x, y);
+		}
 
 		/*
 		 * 无论 ImGui 还是 Emulator，都不在 FingerDown 时立即按下鼠标。
@@ -98,7 +105,10 @@ bool TouchMouseTranslator::HandleFingerUp(
 		primary_.currentX = x;
 		primary_.currentY = y;
 
-		if (primary_.dragging || leftButtonDown_) {
+		if (primary_.scrolling) {
+			primary_.scrolling = false;
+		}
+		else if (primary_.dragging || leftButtonDown_) {
 			// 正在拖拽中 → 释放左键
 			EmitMouseMotion(primary_.target, x, y);
 			EmitMouseButton(primary_.target, SDL_BUTTON_LEFT,
@@ -214,7 +224,19 @@ void TouchMouseTranslator::HandleSingleFingerMove(
 	const float thresholdSq =
 		dragThresholdPixels_ * dragThresholdPixels_;
 
-	if (!state.dragging && distSq > thresholdSq) {
+	if (!state.dragging && !state.scrolling && distSq > thresholdSq) {
+		if (state.target == TouchTarget::ImGui &&
+			scrollHitTest_ &&
+			std::abs(dy) >= std::abs(dx) &&
+			scrollHitTest_(state.startX, state.startY)) {
+			state.scrolling = true;
+			state.suppressTap = true;
+			const float moveY = y - state.startY;
+			if (std::abs(moveY) > 0.5f) {
+				EmitMouseWheel(state.target, moveY, state.startX, state.startY);
+			}
+			return;
+		}
 		// 超过阈值 → 开始拖拽
 		// 从起始点按下，再移到当前位置，防止 ImGui 窗口漂移
 		EmitMouseMotion(state.target, state.startX, state.startY);
@@ -223,6 +245,14 @@ void TouchMouseTranslator::HandleSingleFingerMove(
 		EmitMouseMotion(state.target, x, y);
 		state.dragging = true;
 		state.suppressTap = true;
+	}
+
+	if (state.scrolling) {
+		const float moveY = y - state.currentY;
+		if (std::abs(moveY) > 0.5f) {
+			EmitMouseWheel(state.target, moveY, state.startX, state.startY);
+		}
+		return;
 	}
 
 	if (state.dragging) {
@@ -251,6 +281,7 @@ void TouchMouseTranslator::StartFinger(
 
 	state.active = true;
 	state.dragging = false;
+	state.scrolling = false;
 	state.suppressTap = false;
 	state.fingerId = fingerId;
 	state.startX = x;

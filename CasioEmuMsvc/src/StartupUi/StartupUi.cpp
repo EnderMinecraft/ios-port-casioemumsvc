@@ -14,6 +14,10 @@
 #include "Binary.h"
 #include "Config.hpp"
 #include "Gui/imgui/imgui.h"
+#include "Gui/imgui/imgui_internal.h"
+#ifdef CASIOEMU_IOS
+#include "TouchMouseTranslator.h"
+#endif
 #include "Gui/imgui/imgui_impl_sdl2.h"
 #include "Gui/imgui/imgui_impl_sdlrenderer2.h"
 #include "Localization.h"
@@ -1982,6 +1986,36 @@ public:
 	}
 };
 
+#ifdef CASIOEMU_IOS
+static bool IsPointInStartupScrollableArea(float x, float y) {
+	ImGuiContext* ctx = ImGui::GetCurrentContext();
+	if (!ctx || ImGui::IsAnyItemActive()) {
+		return false;
+	}
+	const ImVec2 p(x, y);
+	for (int i = ctx->Windows.Size - 1; i >= 0; --i) {
+		ImGuiWindow* win = ctx->Windows[i];
+		if (!win || !win->WasActive || win->Hidden) {
+			continue;
+		}
+		if (win->Flags & ImGuiWindowFlags_NoMouseInputs) {
+			continue;
+		}
+		if (!win->OuterRectClipped.Contains(p)) {
+			continue;
+		}
+		if (!(win->Flags & ImGuiWindowFlags_NoTitleBar) && y < win->Pos.y + win->TitleBarHeight()) {
+			return false;
+		}
+		if (win->ScrollbarY && x >= win->Pos.x + win->Size.x - ctx->Style.ScrollbarSize * 1.5f) {
+			return false;
+		}
+		return win->ScrollMax.y > 0.0f;
+	}
+	return false;
+}
+#endif
+
 void HandleStartupEvent(const SDL_Event& event) {
 #ifdef __ANDROID__
 	if (event.type == SDL_TEXTINPUT) {
@@ -2053,6 +2087,21 @@ StartupSelection sui_loop() {
 	windows2->push_back(new CopyrightWatermark(windows2));
 #endif
 	ImGui_ImplSDL2_InitForSDLRenderer(window2, renderer2);
+#ifdef CASIOEMU_IOS
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+	TouchMouseTranslator startupTouchTranslator(
+		SDL_GetWindowID(window2),
+		[](const SDL_Event& translatedEvent, TouchTarget) {
+			ImGui_ImplSDL2_ProcessEvent(&translatedEvent);
+		},
+		[](float, float) -> bool {
+			return true;
+		});
+	startupTouchTranslator.SetScrollHitTest([](float x, float y) -> bool {
+		return IsPointInStartupScrollableArea(x, y);
+	});
+#endif
 	ImGui_ImplSDLRenderer2_Init(renderer2);
 	ThemeManager::Instance().RequestFontRebuild();
 	ThemeManager::Instance().ProcessFontRebuild();
@@ -2077,7 +2126,18 @@ StartupSelection sui_loop() {
 	while (!done) {
 		SDL_Event event;
 		if (SDL_WaitEvent(&event)) {
+#ifdef CASIOEMU_IOS
+			if (event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP || event.type == SDL_FINGERMOTION) {
+				int sw = 0, sh = 0;
+				SDL_GetWindowSize(window2, &sw, &sh);
+				startupTouchTranslator.HandleEvent(event, sw, sh);
+				needs_render = true;
+			} else {
+				HandleStartupEvent(event);
+			}
+#else
 			HandleStartupEvent(event);
+#endif
 			if (event.type == SDL_QUIT) {
 				done = true;
 			}
@@ -2088,7 +2148,18 @@ StartupSelection sui_loop() {
 				needs_render = true;
 			}
 			while (SDL_PollEvent(&event)) {
+#ifdef CASIOEMU_IOS
+				if (event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP || event.type == SDL_FINGERMOTION) {
+					int sw = 0, sh = 0;
+					SDL_GetWindowSize(window2, &sw, &sh);
+					startupTouchTranslator.HandleEvent(event, sw, sh);
+					needs_render = true;
+				} else {
+					HandleStartupEvent(event);
+				}
+#else
 				HandleStartupEvent(event);
+#endif
 				if (event.type == SDL_QUIT) {
 					done = true;
 				}

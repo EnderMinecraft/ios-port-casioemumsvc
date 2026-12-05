@@ -13,10 +13,12 @@ class TouchMouseTranslator {
 public:
 	using EventSink = std::function<void(const SDL_Event&, TouchTarget)>;
 	using GuiHitTest = std::function<bool(float x, float y)>;
+	using ScrollHitTest = std::function<bool(float x, float y)>;
 
 	TouchMouseTranslator(Uint32 windowId, EventSink sink, GuiHitTest guiHitTest);
 
 	void SetWindowId(Uint32 windowId);
+	void SetScrollHitTest(ScrollHitTest scrollHitTest);
 
 	bool HandleEvent(const SDL_Event& event, int windowW, int windowH);
 
@@ -26,6 +28,7 @@ private:
 	struct TouchState {
 		bool active = false;
 		bool dragging = false;
+		bool scrolling = false;
 		bool suppressTap = false;
 		SDL_FingerID fingerId = 0;
 		float startX = 0.0f;
@@ -83,6 +86,7 @@ private:
 	Uint32 windowId_ = 0;
 	EventSink sink_;
 	GuiHitTest guiHitTest_;
+	ScrollHitTest scrollHitTest_;
 
 	TouchState primary_;
 	TouchState secondary_;
@@ -94,7 +98,7 @@ private:
 	const float dragThresholdPixels_ = 10.0f;
 	const Uint32 longPressDelayMs_ = 500;
 	const Uint32 trailDurationMs_ = 500;
-	const float scrollPixelsPerWheel_ = 20.0f;
+	const float scrollPixelsPerWheel_ = 50.0f;
 
 	// 长按环渲染参数
 	const float ringRadius_ = 80.0f;
