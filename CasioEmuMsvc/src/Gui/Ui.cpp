@@ -280,7 +280,7 @@ static void RenderDebuggerGuiWindows() {
 		}
 	}
 	// Let's record where we are.
-	top_bar_size = ImGui::GetCursorPosY();
+	top_bar_size = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
 	ImGui::End();
 #endif
 }

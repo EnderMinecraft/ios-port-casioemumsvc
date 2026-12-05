@@ -153,8 +153,11 @@ static void ImGui_ImplSDL2_SetPlatformImeData(ImGuiContext*,ImGuiViewport*, ImGu
         r.h = (int)data->InputLineHeight;
         SDL_SetTextInputRect(&r);*/
         SDL_StartTextInput();
-    }else {
-        // SDL_StopTextInput();
+    } else {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+        if (SDL_IsTextInputActive())
+            SDL_StopTextInput();
+#endif
     }
 }
 

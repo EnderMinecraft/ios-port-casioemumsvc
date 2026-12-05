@@ -1330,7 +1330,7 @@ namespace casioemu {
 			ImGui::Separator();
 
 			ImGui::SetNextItemWidth(220.0f);
-			ImGui::InputText("StartupUI.SearchBoxHeader"_lc, online_search_txt, 200);
+			ImGui::InputText("StartupUI.SearchBoxHeader"_lc, online_search_txt, 200, ImGuiInputTextFlags_EnterReturnsTrue);
 			ImGui::SameLine();
 			std::vector<std::string> online_types{"##"};
 			for (const auto& item : online_models) {
@@ -1602,7 +1602,7 @@ namespace casioemu {
 
 			if (ImGui::CollapsingHeader("StartupUI.AllModel"_lc)) {
 				ImGui::SetNextItemWidth(searchBarWidth);
-				ImGui::InputText("StartupUI.SearchBoxHeader"_lc, search_txt, 200);
+				ImGui::InputText("StartupUI.SearchBoxHeader"_lc, search_txt, 200, ImGuiInputTextFlags_EnterReturnsTrue);
 				ImGui::SameLine();
 
 				std::vector<const char*> items = {"##", "ES", "ESP", "ESP2nd"};
