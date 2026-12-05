@@ -6,27 +6,31 @@ BUILD_DIR="${ROOT_DIR}/build-ios"
 OUT_DIR="${BUILD_DIR}/ipa-out"
 IPA_NAME="CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa"
 
-CCACHE_ARGS=()
+CMAKE_ARGS=(
+    -S "${ROOT_DIR}"
+    -B "${BUILD_DIR}"
+    -G Ninja
+    -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_SYSTEM_NAME=iOS
+    -DCMAKE_OSX_SYSROOT=iphoneos
+    -DCMAKE_OSX_ARCHITECTURES=arm64
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0
+    -DBUILD_EXECUTABLE=ON
+    -DBUILD_MCP_PLUGIN=OFF
+    -DBUILD_LIBCURL_DOCS=OFF
+    -DBUILD_MISC_DOCS=OFF
+    -DENABLE_CURL_MANUAL=OFF
+)
+
 if command -v ccache >/dev/null 2>&1; then
-    CCACHE_ARGS=(
+    CMAKE_ARGS+=(
         -DCMAKE_C_COMPILER_LAUNCHER=ccache
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
     )
 fi
 
 echo "[iOS Build] Configuring CMake (Ninja) for iOS 16.0+ (arm64)..."
-cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_SYSTEM_NAME=iOS \
-    -DCMAKE_OSX_SYSROOT=iphoneos \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
-    -DBUILD_EXECUTABLE=ON \
-    -DBUILD_MCP_PLUGIN=OFF \
-    -DBUILD_LIBCURL_DOCS=OFF \
-    -DBUILD_MISC_DOCS=OFF \
-    -DENABLE_CURL_MANUAL=OFF \
-    "${CCACHE_ARGS[@]}"
+cmake "${CMAKE_ARGS[@]}"
 
 echo "[iOS Build] Building CasioEmuMsvc (Release, iphoneos)..."
 cmake --build "${BUILD_DIR}" --parallel

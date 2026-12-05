@@ -393,7 +393,7 @@ int main(int argc, char* argv[]) {
 			SDL_RenderClear(renderer);
 			if (bg_txt) {
 				int w, h;
-				SDL_GetWindowSize(window, &w, &h);
+				SDL_GetRendererOutputSize(renderer, &w, &h);
 				int bg_w, bg_h;
 				SDL_QueryTexture(bg_txt, NULL, NULL, &bg_w, &bg_h);
 
@@ -421,12 +421,17 @@ int main(int argc, char* argv[]) {
 			SDL_RenderFillRect(renderer, 0);
 #ifdef SINGLE_WINDOW
 			emulator.Frame();
+			{
+				ImGuiIO& io = ImGui::GetIO();
+				SDL_RenderSetScale(emulator.renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+			}
 			gui_loop();
 
 #ifdef CASIOEMU_MOBILE
-			touchTranslator.RenderDebug(renderer);
+			touchTranslator.RenderDebug(emulator.renderer);
 #endif
 
+			SDL_RenderSetScale(emulator.renderer, 1.0f, 1.0f);
 			SDL_RenderPresent(emulator.renderer);
 #else
 			if (!no_dbg) {
