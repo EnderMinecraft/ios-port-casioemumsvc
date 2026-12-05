@@ -538,6 +538,16 @@ elseif(BUILD_EXECUTABLE)
         set(CURL_ZLIB OFF CACHE STRING "" FORCE)
         set(CURL_DISABLE_LDAP ON CACHE BOOL "" FORCE)
         set(CURL_DISABLE_LDAPS ON CACHE BOOL "" FORCE)
+        if(IOS)
+            # Only HTTP(S) is needed; trim curl to cut build time.
+            foreach(_proto FTP TFTP DICT GOPHER IMAP POP3 SMTP TELNET RTSP MQTT SMB LDAP)
+                set(CURL_DISABLE_${_proto} ON CACHE BOOL "" FORCE)
+            endforeach()
+            set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
+            set(ENABLE_CURL_MANUAL OFF CACHE BOOL "" FORCE)
+            set(BUILD_LIBCURL_DOCS OFF CACHE BOOL "" FORCE)
+            set(BUILD_MISC_DOCS OFF CACHE BOOL "" FORCE)
+        endif()
         FetchContent_Declare(curl
             GIT_REPOSITORY https://github.com/curl/curl.git
             GIT_TAG curl-8_11_1
