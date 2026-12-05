@@ -6,21 +6,32 @@ BUILD_DIR="${ROOT_DIR}/build-ios"
 OUT_DIR="${BUILD_DIR}/ipa-out"
 IPA_NAME="CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa"
 
-echo "[iOS Build] Configuring CMake for iOS 16.0+ (arm64)..."
-cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Xcode \
+CCACHE_ARGS=()
+if command -v ccache >/dev/null 2>&1; then
+    CCACHE_ARGS=(
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+    )
+fi
+
+echo "[iOS Build] Configuring CMake (Ninja) for iOS 16.0+ (arm64)..."
+cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_SYSTEM_NAME=iOS \
+    -DCMAKE_OSX_SYSROOT=iphoneos \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
     -DBUILD_EXECUTABLE=ON \
     -DBUILD_MCP_PLUGIN=OFF \
-    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
-    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
-    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=""
+    -DBUILD_LIBCURL_DOCS=OFF \
+    -DBUILD_MISC_DOCS=OFF \
+    -DENABLE_CURL_MANUAL=OFF \
+    "${CCACHE_ARGS[@]}"
 
 echo "[iOS Build] Building CasioEmuMsvc (Release, iphoneos)..."
-cmake --build "${BUILD_DIR}" --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -parallelizeTargets
+cmake --build "${BUILD_DIR}" --parallel
 
-APP_PATH="${BUILD_DIR}/CasioEmuMsvc/Release-iphoneos/CasioEmuMsvc.app"
+APP_PATH="${BUILD_DIR}/CasioEmuMsvc/CasioEmuMsvc.app"
 if [ ! -d "${APP_PATH}" ]; then
     APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "CasioEmuMsvc.app" | head -n 1)"
 fi
