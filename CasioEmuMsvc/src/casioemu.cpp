@@ -423,7 +423,7 @@ int main(int argc, char* argv[]) {
 			emulator.Frame();
 			gui_loop();
 
-#ifdef __ANDROID__
+#ifdef CASIOEMU_MOBILE
 			touchTranslator.RenderDebug(renderer);
 #endif
 
@@ -457,7 +457,7 @@ int main(int argc, char* argv[]) {
 
 	hld:
 		int wid, hei;
-		SDL_GetWindowSize(window, &wid, &hei);
+		SDL_GetWindowSize(window ? window : emulator.window, &wid, &hei);
 		const Uint32 eventWindowId = GetEventWindowId(event);
 		if (IsScreenMirrorWindowEvent(event)) {
 			if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
@@ -485,7 +485,7 @@ int main(int argc, char* argv[]) {
 				break;
 			}
 			break;
-#ifdef __ANDROID__
+#ifdef CASIOEMU_MOBILE
 		case SDL_FINGERDOWN:
 		case SDL_FINGERUP:
 		case SDL_FINGERMOTION:
