@@ -44,7 +44,10 @@ if [ -z "${APP_PATH}" ] || [ ! -d "${APP_PATH}" ]; then
     exit 1
 fi
 
-echo "[iOS Build] Bundling locales and roms.db..."
+echo "[iOS Build] Bundling locales, icons, and roms.db..."
+if [ -d "${ROOT_DIR}/ios/icons" ]; then
+    cp -f "${ROOT_DIR}/ios/icons/"*.png "${APP_PATH}/" || true
+fi
 mkdir -p "${APP_PATH}/locales"
 cp -f "${ROOT_DIR}/CasioEmuMsvc/locales/"*.lc "${APP_PATH}/locales/" || true
 if [ -f "${ROOT_DIR}/CasioEmuMsvc/roms.db" ]; then
