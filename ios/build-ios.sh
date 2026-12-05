@@ -6,33 +6,24 @@ BUILD_DIR="${ROOT_DIR}/build-ios"
 OUT_DIR="${BUILD_DIR}/ipa-out"
 IPA_NAME="CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa"
 
-LAUNCHER_ARGS=()
-if command -v ccache >/dev/null 2>&1; then
-    echo "[iOS Build] ccache enabled"
-    LAUNCHER_ARGS=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache)
-fi
-
-# Ninja + ccache is much faster than the Xcode generator. Falls back to Xcode if Ninja is missing.
-if command -v ninja >/dev/null 2>&1; then
-    GENERATOR_ARGS=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_SYSROOT=iphoneos)
-else
-    GENERATOR_ARGS=(-G Xcode -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="")
-fi
-
 echo "[iOS Build] Configuring CMake for iOS 16.0+ (arm64)..."
-cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" "${GENERATOR_ARGS[@]}" "${LAUNCHER_ARGS[@]}" \
+cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Xcode \
     -DCMAKE_SYSTEM_NAME=iOS \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
     -DBUILD_EXECUTABLE=ON \
-    -DBUILD_MCP_PLUGIN=OFF
+    -DBUILD_MCP_PLUGIN=OFF \
+    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
+    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=""
 
 echo "[iOS Build] Building CasioEmuMsvc (Release, iphoneos)..."
-# Only build the app target (skips curl docs/man targets, ALL_BUILD, etc.)
-cmake --build "${BUILD_DIR}" --config Release --target CasioEmuMsvc --parallel "$(sysctl -n hw.ncpu)"
+cmake --build "${BUILD_DIR}" --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -parallelizeTargets
 
-APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "CasioEmuMsvc.app" | head -n 1)"
-if command -v ccache >/dev/null 2>&1; then ccache -s || true; fi
+APP_PATH="${BUILD_DIR}/CasioEmuMsvc/Release-iphoneos/CasioEmuMsvc.app"
+if [ ! -d "${APP_PATH}" ]; then
+    APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "CasioEmuMsvc.app" | head -n 1)"
+fi
 if [ -z "${APP_PATH}" ] || [ ! -d "${APP_PATH}" ]; then
     echo "[iOS Build] ERROR: CasioEmuMsvc.app not found!"
     exit 1
