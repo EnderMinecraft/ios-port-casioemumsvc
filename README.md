@@ -1,53 +1,64 @@
 <div align="center">
 
-<img src="CasioEmuMsvc/icon.ico" width="96" alt="CasioEmuMsvc Logo"/>
+<img src="ios/icons/AppIcon60x60@3x.png" width="96" alt="CasioEmuMsvc Logo"/>
 
-# CasioEmuMsvc
+# CasioEmuMsvc (iOS 16+ Port)
 
-**A high-performance emulator and developer toolkit for the nX-U8/100 & nX-U16/100 MCU series.**
+**An unofficial iOS 16.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators, packaged for TrollStore and LiveContainer.**
 
-[![License](https://img.shields.io/github/license/telecomadm1145/CasioEmuMsvc?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-blue?style=flat-square)](docs/README.en.md#-platform-support)
-[![Stars](https://img.shields.io/github/stars/telecomadm1145/CasioEmuMsvc?style=flat-square)](https://github.com/telecomadm1145/CasioEmuMsvc/stargazers)
-[![Discord](https://img.shields.io/discord/NM39VPdJTf?label=Discord&logo=discord&style=flat-square)](https://discord.gg/NM39VPdJTf)
+
+[![License](https://img.shields.io/github/license/EnderMinecraft/ios-port-casioemumsvc)](LICENSE)
+[![Platform](https://img.shields.io/badge/%E2%80%8B-iOS%2016%2B-7f7dff?logo=apple&logoColor=white)]()
+[![Stars](https://img.shields.io/github/stars/EnderMinecraft/ios-port-casioemumsvc)](https://github.com/EnderMinecraft/ios-port-casioemumsvc/stargazers)
+[![Discord](https://img.shields.io/discord/NM39VPdJTf?label=Discord&logo=discord&)](https://discord.gg/NM39VPdJTf)
 
 </div>
 
 ---
 
-## 🌐 Select Language / 选择语言 / Chọn ngôn ngữ
-
-| 🇺🇸 English | 🇨🇳 中文 | 🇻🇳 Tiếng Việt |
-|:---:|:---:|:---:|
-| [Read →](docs/README.en.md) | [阅读 →](docs/README.zh-CN.md) | [Đọc →](docs/README.vi.md) |
-
----
-
-## ✨ At a Glance
-
-- 🖥️ **Full emulation** of nX-U8/100 & nX-U16/100 MCUs
-- 🔬 **Rich developer tools** — debugger, disassembler, hex editor
-- 📸 **Snapshot system** with branching save-states and screen previews
-- 🔌 **Plugin API** — MCP (AI-driven), Python, Cw2tools, and custom plugins
-- 🚀 **Multi-platform** — Windows (MSVC), macOS, Linux (CMake/Ninja), Android (Gradle/NDK)
-- 🎨 **Theme manager**, localization, Discord Rich Presence, and auto-update checker
+> [!NOTE]
+> **AI-Assisted Port Disclaimer**
+>
+> This repository and iOS port were created with **AI assistance** on top of the upstream [CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) project. Non-iOS build targets, desktop plugins, and unrelated platform toolchains have been stripped on the `pureios` branch to keep this fork minimal and focused on iOS.
 
 ---
 
-> [!IMPORTANT]
-> macOS Usage
-> 
-> Because the macOS app is built and uses an ad-hoc signature, macOS Gatekeeper will quarantine the app and may display a *"Launch failed"* or *"App is damaged"* error upon first launch.
-> 
-> To bypass this protection, after extracting the file, open your **Terminal** and run the following command to clear the quarantine flag:
-> ```bash
-> xattr -cr /path/to/CasioEmuMsvc.app
-> ```
-> (Replace /path/to/CasioEmuMsvc.app with the actual path to your extracted app. You can type xattr -cr and drag the App into the Terminal window).
-After running this command, you can simply double-click the app to open it normally.
+## iOS Port Features
 
-## 💬 Community
+- **iOS 16.0+ (`arm64`) IPA** — JIT-less C++ interpreter execution, compatible with **TrollStore** and **LiveContainer** without JIT entitlements.
+- **Native Retina HiDPI & Safe Area Support** — Crisp SVG/PNG calculator skins, LCD rendering, and ImGui debugger UI aligned with iOS notch, Dynamic Island, and home indicator insets.
+- **Mobile Touch Controls** — Tap, long-press (sticky keys / context menus), one-finger drag-to-scroll for model lists and debugger windows, and haptic feedback via `UIImpactFeedbackGenerator`.
+- **Files App & Document Picker Integration** — Exposes the app's `Documents` folder in the iOS **Files** app (`On My iPhone/iPad > CasioEmuMsvc`) and supports native import/export via `UIDocumentPickerViewController`.
+- **Full Debugger & Tools** — Disassembler, hex/memory viewer, watch window, breakpoints, snapshots, and online model browser.
 
-- 💬 **Discord**: [discord.gg/NM39VPdJTf](https://discord.gg/NM39VPdJTf)
-- 📧 **Email**: [telecomadm1919@gmail.com](mailto:telecomadm1919@gmail.com)
-- 🐛 **Issues**: [GitHub Issues](https://github.com/telecomadm1145/CasioEmuMsvc/issues)
+---
+
+## Adding Calculator ROMs / Models on iOS
+
+1. Launch **CasioEmuMsvc** once so it initializes its `Documents` directory (`models/`, `locales/`, `screenshots/`, `recordings/`, `imports/`, `exports/`).
+2. Open the iOS **Files** app → **On My iPhone** (or **On My iPad**) → **CasioEmuMsvc** → **`models/`** and copy your model folders or `.package` files there (or import them from the main menu).
+
+---
+
+## Building the `.ipa`
+
+### GitHub Actions (Recommended)
+Push to the repository or trigger the **Build iOS IPA** workflow (`.github/workflows/build.yml`). It configures CMake with **Ninja** (`arm64`, iOS 16.0+ SDK, `libcurl` Secure Transport), caches `build-ios`, and uploads `Release-iOS16-TrollStore-LiveContainer` (`CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa`).
+
+### Local macOS Build
+Requires Xcode (iOS SDK), CMake, and Ninja (`ldid` or `codesign` for ad-hoc signing):
+
+```bash
+git submodule update --init --recursive
+chmod +x ios/build-ios.sh
+./ios/build-ios.sh
+```
+
+The output `.ipa` is written to `build-ios/CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa`.
+
+---
+
+## Credits & Upstream
+
+- Upstream project: [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc)
+- Upstream documentation: [English](https://www.google.com/search?q=docs%2FREADME.en.md) · [中文](https://www.google.com/search?q=docs%2FREADME.zh-CN.md) · [Tiếng Việt](https://www.google.com/search?q=docs%2FREADME.vi.md)
