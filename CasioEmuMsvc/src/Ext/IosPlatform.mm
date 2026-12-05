@@ -74,6 +74,49 @@ void Vibrate(long milliseconds) {
 	}
 }
 
+
+void GetSafeAreaInsets(float& top, float& bottom, float& left, float& right) {
+	top = 0.0f;
+	bottom = 0.0f;
+	left = 0.0f;
+	right = 0.0f;
+	@autoreleasepool {
+		auto readInsets = [&]() {
+			UIWindow* keyWindow = nil;
+			for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+				if (![scene isKindOfClass:[UIWindowScene class]])
+					continue;
+				UIWindowScene* ws = (UIWindowScene*)scene;
+				for (UIWindow* w in ws.windows) {
+					if (w.isKeyWindow) {
+						keyWindow = w;
+						break;
+					}
+					if (!keyWindow && !w.hidden) {
+						keyWindow = w;
+					}
+				}
+				if (keyWindow)
+					break;
+			}
+			if (keyWindow) {
+				UIEdgeInsets insets = keyWindow.safeAreaInsets;
+				top = static_cast<float>(insets.top);
+				bottom = static_cast<float>(insets.bottom);
+				left = static_cast<float>(insets.left);
+				right = static_cast<float>(insets.right);
+			}
+		};
+		if ([NSThread isMainThread]) {
+			readInsets();
+		} else {
+			dispatch_sync(dispatch_get_main_queue(), ^{
+				readInsets();
+			});
+		}
+	}
+}
+
 } // namespace casioemu::ios
 
 #endif // TARGET_OS_IPHONE

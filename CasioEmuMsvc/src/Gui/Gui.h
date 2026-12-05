@@ -202,7 +202,7 @@ inline void RebuildFont(float scale = 0.0f) {
 #ifdef __ANDROID__
 	constexpr float defaultscale = 3.0f;
 #elif defined(CASIOEMU_IOS)
-	constexpr float defaultscale = 2.0f;
+	constexpr float defaultscale = 3.0f;
 #else
 	constexpr float defaultscale = 1.0f;
 #endif

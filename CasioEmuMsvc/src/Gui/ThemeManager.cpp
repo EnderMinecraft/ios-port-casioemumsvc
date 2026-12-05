@@ -258,7 +258,9 @@ void ThemeManager::UpdateUIScale() {
 
 #ifdef CASIOEMU_IOS
 	fontScale = std::clamp(std::min(windowWidth / 390.0f, windowHeight / 844.0f), 0.85f, 1.35f);
-	io.FontGlobalScale = fontScale * 0.5f;
+	float atlasScale = (m_fontScale > 0.0f) ? m_fontScale : 3.0f;
+	float userFactor = (m_fontScale > 0.0f) ? m_fontScale : 1.0f;
+	io.FontGlobalScale = (fontScale * userFactor) / atlasScale;
 	float touchScale = std::max(fontScale, 1.0f);
 	padding = 9.0f * touchScale;
 	buttonHeight = 36.0f * touchScale;

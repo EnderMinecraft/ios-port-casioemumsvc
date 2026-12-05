@@ -5,6 +5,9 @@
 #include "ModelConfig.h"
 #include "ModelInfo.h"
 #include "RendererBackend.h"
+#ifdef CASIOEMU_IOS
+#include "Ext/IosPlatform.h"
+#endif
 #include <SDL.h>
 #include <cassert>
 #include <chrono>
@@ -266,7 +269,7 @@ namespace casioemu {
 			SDL_WINDOWPOS_UNDEFINED,
 			width, height,
 #ifdef CASIOEMU_IOS
-			SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE); // no HIGHDPI: the emulator/ImGui render path assumes window size == drawable size
+			SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 #else
 			SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
 #endif
@@ -435,7 +438,7 @@ namespace casioemu {
 				SDL_WINDOWPOS_UNDEFINED,
 				width, height,
 #ifdef CASIOEMU_IOS
-				SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE); // no HIGHDPI: the emulator/ImGui render path assumes window size == drawable size
+				SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 #else
 				SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
 #endif
@@ -724,26 +727,54 @@ namespace casioemu {
 		// std::lock_guard<decltype(access_mx)> access_lock(access_mx);
 		const bool board_interface = !ModelDefinition.board_path.empty() &&
 			interface_background.dest.w > 0 && interface_background.dest.h > 0;
+		int win_w = 0, win_h = 0;
+		SDL_GetWindowSize(window, &win_w, &win_h);
+		int out_w = win_w, out_h = win_h;
+		SDL_GetRendererOutputSize(renderer, &out_w, &out_h);
+		const double dpi_scale_x = (win_w > 0) ? (static_cast<double>(out_w) / win_w) : 1.0;
+		const double dpi_scale_y = (win_h > 0) ? (static_cast<double>(out_h) / win_h) : 1.0;
+
+		int area_x = 0, area_y = 0, area_w = win_w, area_h = win_h;
+#ifdef CASIOEMU_IOS
+		{
+			float safe_top = 0.0f, safe_bottom = 0.0f, safe_left = 0.0f, safe_right = 0.0f;
+			casioemu::ios::GetSafeAreaInsets(safe_top, safe_bottom, safe_left, safe_right);
+			const int top_reserve = static_cast<int>(std::ceil(safe_top)) + 48;
+			const int bottom_reserve = static_cast<int>(std::ceil(safe_bottom));
+			const int left_reserve = static_cast<int>(std::ceil(safe_left));
+			const int right_reserve = static_cast<int>(std::ceil(safe_right));
+			area_x = left_reserve;
+			area_y = top_reserve;
+			area_w = std::max(1, win_w - left_reserve - right_reserve);
+			area_h = std::max(1, win_h - top_reserve - bottom_reserve);
+		}
+#endif
+
 		if (board_interface) {
-			int w, h;
-			SDL_GetWindowSize(window, &w, &h);
-			auto wf = (double)w / interface_background.dest.w;
-			auto hf = (double)h / interface_background.dest.h;
+			auto wf = (double)area_w / interface_background.dest.w;
+			auto hf = (double)area_h / interface_background.dest.h;
 			auto uf = std::min(wf, hf);
-			SDL_Rect dest{};
-			dest.w = std::max(1, static_cast<int>(interface_background.dest.w * uf));
-			dest.h = std::max(1, static_cast<int>(interface_background.dest.h * uf));
-			dest.x = (w - dest.w) / 2;
-			dest.y = (h - dest.h) / 2;
+			SDL_Rect dest_logical{};
+			dest_logical.w = std::max(1, static_cast<int>(interface_background.dest.w * uf));
+			dest_logical.h = std::max(1, static_cast<int>(interface_background.dest.h * uf));
+			dest_logical.x = area_x + (area_w - dest_logical.w) / 2;
+			dest_logical.y = area_y + (area_h - dest_logical.h) / 2;
+
+			SDL_Rect dest_px{};
+			dest_px.x = static_cast<int>(std::lround(dest_logical.x * dpi_scale_x));
+			dest_px.y = static_cast<int>(std::lround(dest_logical.y * dpi_scale_y));
+			dest_px.w = std::max(1, static_cast<int>(std::lround(dest_logical.w * dpi_scale_x)));
+			dest_px.h = std::max(1, static_cast<int>(std::lround(dest_logical.h * dpi_scale_y)));
+			auto uf_px = std::min((double)dest_px.w / interface_background.dest.w, (double)dest_px.h / interface_background.dest.h);
 
 			bool face_available = true;
 			if (interface_is_svg) {
-				if (!scaled_interface_texture || scaled_interface_texture_w != dest.w || scaled_interface_texture_h != dest.h) {
+				if (!scaled_interface_texture || scaled_interface_texture_w != dest_px.w || scaled_interface_texture_h != dest_px.h) {
 					if (scaled_interface_texture)
 						SDL_DestroyTexture(scaled_interface_texture);
-					scaled_interface_texture = CreateSizedSvgTexture(renderer, interface_svg_data, dest.w, dest.h);
-					scaled_interface_texture_w = dest.w;
-					scaled_interface_texture_h = dest.h;
+					scaled_interface_texture = CreateSizedSvgTexture(renderer, interface_svg_data, dest_px.w, dest_px.h);
+					scaled_interface_texture_w = dest_px.w;
+					scaled_interface_texture_h = dest_px.h;
 				}
 				face_available = scaled_interface_texture != nullptr;
 			}
@@ -760,27 +791,27 @@ namespace casioemu {
 				if (interface_is_svg) {
 					SDL_SetTextureColorMod(scaled_interface_texture, 255, 255, 255);
 					SDL_SetTextureAlphaMod(scaled_interface_texture, 255);
-					SDL_RenderCopy(renderer, scaled_interface_texture, nullptr, &dest);
+					SDL_RenderCopy(renderer, scaled_interface_texture, nullptr, &dest_px);
 				}
 				else {
 					SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-					SDL_RenderFillRect(renderer, &dest);
+					SDL_RenderFillRect(renderer, &dest_px);
 					SDL_SetTextureColorMod(interface_texture, 255, 255, 255);
 					SDL_SetTextureAlphaMod(interface_texture, 255);
 					SDL_Rect tmp = interface_background.src;
-					SDL_RenderCopy(renderer, interface_texture, &tmp, &dest);
+					SDL_RenderCopy(renderer, interface_texture, &tmp, &dest_px);
 				}
 
 				SDL_Rect old_viewport{};
 				float old_scale_x = 1.0f, old_scale_y = 1.0f;
 				SDL_RenderGetViewport(renderer, &old_viewport);
 				SDL_RenderGetScale(renderer, &old_scale_x, &old_scale_y);
-				SDL_RenderSetViewport(renderer, &dest);
-				SDL_RenderSetScale(renderer, static_cast<float>(uf), static_cast<float>(uf));
+				SDL_RenderSetViewport(renderer, &dest_px);
+				SDL_RenderSetScale(renderer, static_cast<float>(uf_px), static_cast<float>(uf_px));
 				chipset.Frame();
 				SDL_RenderSetScale(renderer, old_scale_x, old_scale_y);
 				SDL_RenderSetViewport(renderer, &old_viewport);
-				emu_rect = dest;
+				emu_rect = dest_logical;
 				Repaint();
 				return;
 			}
@@ -813,18 +844,23 @@ namespace casioemu {
 		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 		SDL_RenderClear(renderer);
 #endif
-		int w, h;
-		SDL_GetWindowSize(window, &w, &h);
-		auto wf = (double)w / render_target_w;
-		auto hf = (double)h / render_target_h;
+		auto wf = (double)area_w / render_target_w;
+		auto hf = (double)area_h / render_target_h;
 		auto uf = std::min(wf, hf);
-		SDL_Rect dest{};
-		dest.w = render_target_w * uf;
-		dest.h = render_target_h * uf;
-		dest.x = (w - dest.w) / 2;
-		dest.y = (h - dest.h) / 2; // Centre it
-		SDL_RenderCopy(renderer, tx, nullptr, &dest);
-		emu_rect = dest;
+		SDL_Rect dest_logical{};
+		dest_logical.w = std::max(1, static_cast<int>(render_target_w * uf));
+		dest_logical.h = std::max(1, static_cast<int>(render_target_h * uf));
+		dest_logical.x = area_x + (area_w - dest_logical.w) / 2;
+		dest_logical.y = area_y + (area_h - dest_logical.h) / 2; // Centre it
+
+		SDL_Rect dest_px{};
+		dest_px.x = static_cast<int>(std::lround(dest_logical.x * dpi_scale_x));
+		dest_px.y = static_cast<int>(std::lround(dest_logical.y * dpi_scale_y));
+		dest_px.w = std::max(1, static_cast<int>(std::lround(dest_logical.w * dpi_scale_x)));
+		dest_px.h = std::max(1, static_cast<int>(std::lround(dest_logical.h * dpi_scale_y)));
+
+		SDL_RenderCopy(renderer, tx, nullptr, &dest_px);
+		emu_rect = dest_logical;
 		SDL_DestroyTexture(tx);
 		Repaint();
 	}

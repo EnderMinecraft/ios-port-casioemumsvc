@@ -6,4 +6,5 @@ namespace casioemu::ios {
 	std::string GetDocumentsPath();
 	void SyncBundleResources();
 	void Vibrate(long milliseconds);
+	void GetSafeAreaInsets(float& top, float& bottom, float& left, float& right);
 }

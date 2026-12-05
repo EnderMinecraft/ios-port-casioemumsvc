@@ -16,6 +16,9 @@
 #include "ModelInfo.h"
 #include "Random.hpp"
 #include "RendererBackend.h"
+#ifdef CASIOEMU_IOS
+#include "IosPlatform.h"
+#endif
 #include "Theme.h"
 #include "VariableWindow.h"
 #include "WatchWindow.hpp"
@@ -232,11 +235,20 @@ static void RenderDebuggerGuiWindows() {
 		ImGuiWindowFlags_NoMove);
 
 	auto& tm = ThemeManager::Instance();
-	float safeAreaPadding = tm.padding * 1.5f;
-	ImGui::SetWindowPos(ImVec2(safeAreaPadding, safeAreaPadding));
+	float safeLeft = tm.padding * 1.5f;
+	float safeTop = tm.padding * 1.5f;
+	float safeRight = tm.padding * 1.5f;
+#ifdef CASIOEMU_IOS
+	float iosTop = 0.0f, iosBottom = 0.0f, iosLeft = 0.0f, iosRight = 0.0f;
+	casioemu::ios::GetSafeAreaInsets(iosTop, iosBottom, iosLeft, iosRight);
+	safeTop = std::max(safeTop, iosTop + tm.padding * 0.5f);
+	safeLeft = std::max(safeLeft, iosLeft + tm.padding);
+	safeRight = std::max(safeRight, iosRight + tm.padding);
+#endif
+	ImGui::SetWindowPos(ImVec2(safeLeft, safeTop));
 
 	float displayWidth = ImGui::GetIO().DisplaySize.x;
-	float totalWidth = displayWidth - (safeAreaPadding * 2);
+	float totalWidth = displayWidth - safeLeft - safeRight;
 	float spacingBetweenElements = tm.padding * 1.2f;
 	float buttonWidth = (totalWidth - spacingBetweenElements * 2) * 0.25f;
 	float comboWidth = totalWidth - (buttonWidth * 2) - (spacingBetweenElements * 2);
