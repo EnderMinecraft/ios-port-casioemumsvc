@@ -190,23 +190,8 @@ jobs:
         if-no-files-found: error
         archive: false
 
-    - name: Install iOS build tools (ccache, ninja)
-      if: matrix.platform == 'ios'
-      run: brew install ccache ninja
-
-    - name: Cache ccache (iOS)
-      if: matrix.platform == 'ios'
-      uses: actions/cache@v4
-      with:
-        path: ~/Library/Caches/ccache
-        key: ccache-ios-${{ github.sha }}
-        restore-keys: ccache-ios-
-
     - name: Build iOS IPA (TrollStore & LiveContainer)
       if: matrix.platform == 'ios'
-      env:
-        CCACHE_MAXSIZE: 1G
-        CCACHE_COMPILERCHECK: content
       run: |
         chmod +x ios/build-ios.sh
         ./ios/build-ios.sh
