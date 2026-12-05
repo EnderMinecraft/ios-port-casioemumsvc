@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.10...3.22)
 
 project(GAME)
 
+if(APPLE)
+    enable_language(OBJC OBJCXX)
+endif()
+
 set(SDL_TEST OFF CACHE BOOL "Disable building the SDL_test library" FORCE)
 option(BUILD_EXECUTABLE "Build a statically linked executable" OFF)
 option(BUILD_MCP_PLUGIN "Build the MCP debugger plugin" ON)
