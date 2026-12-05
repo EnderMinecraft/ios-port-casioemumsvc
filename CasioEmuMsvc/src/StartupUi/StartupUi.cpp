@@ -2004,7 +2004,7 @@ static bool IsPointInStartupScrollableArea(float x, float y) {
 		if (!win->OuterRectClipped.Contains(p)) {
 			continue;
 		}
-		if (!(win->Flags & ImGuiWindowFlags_NoTitleBar) && y < win->Pos.y + win->TitleBarHeight()) {
+		if (!(win->Flags & ImGuiWindowFlags_NoTitleBar) && y < win->Pos.y + win->TitleBarHeight) {
 			return false;
 		}
 		if (win->ScrollbarY && x >= win->Pos.x + win->Size.x - ctx->Style.ScrollbarSize * 1.5f) {
