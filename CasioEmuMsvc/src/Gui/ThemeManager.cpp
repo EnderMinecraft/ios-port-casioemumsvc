@@ -1,5 +1,8 @@
 #include "Peripheral/OrdinaryLcdHistory.hpp"
 #include "ThemeManager.h"
+#ifdef CASIOEMU_IOS
+#include "Ext/IosPlatform.h"
+#endif
 #ifndef TEST_BUILD
 
 #include "Ext/cam/hct.h"
@@ -257,15 +260,34 @@ void ThemeManager::UpdateUIScale() {
 	aspectRatio = windowWidth / (windowHeight > 0.0f ? windowHeight : 1.0f);
 
 #ifdef CASIOEMU_IOS
-	fontScale = std::clamp(std::min(windowWidth / 390.0f, windowHeight / 844.0f), 0.85f, 1.35f);
+	float iosTop = 0.0f, iosBottom = 0.0f, iosLeft = 0.0f, iosRight = 0.0f;
+	casioemu::ios::GetSafeAreaInsets(iosTop, iosBottom, iosLeft, iosRight);
+	const float usableW = std::max(240.0f, windowWidth - iosLeft - iosRight);
+	const float usableH = std::max(240.0f, windowHeight - iosTop - iosBottom);
+	fontScale = std::clamp(std::min(usableW / 390.0f, usableH / 844.0f), 0.85f, 1.35f);
 	float atlasScale = (m_fontScale > 0.0f) ? m_fontScale : 3.0f;
 	float userFactor = (m_fontScale > 0.0f) ? m_fontScale : 1.0f;
 	io.FontGlobalScale = (fontScale * userFactor) / atlasScale;
 	float touchScale = std::max(fontScale, 1.0f);
-	padding = 9.0f * touchScale;
-	buttonHeight = 36.0f * touchScale;
+	padding = 9.5f * touchScale;
+	buttonHeight = 38.0f * touchScale;
 	minColumnWidth = 55.0f * fontScale;
 	labelWidth = 85.0f * fontScale;
+
+	ImGuiStyle& style = ImGui::GetStyle();
+	style.WindowPadding = ImVec2(padding, padding);
+	style.FramePadding = ImVec2(padding * 0.8f, padding * 0.8f);
+	style.ItemSpacing = ImVec2(padding * 0.7f, padding * 0.7f);
+	style.ItemInnerSpacing = ImVec2(padding * 0.5f, padding * 0.5f);
+	style.TouchExtraPadding = ImVec2(padding * 0.6f, padding * 0.6f);
+	style.ScrollbarSize = 24.0f * touchScale;
+	style.GrabMinSize = 30.0f * touchScale;
+	style.WindowTitleAlign = ImVec2(0.5f, 0.5f);
+	style.MouseCursorScale = 1.2f * touchScale;
+	float rounding = 7.5f * std::min(touchScale, 1.3f);
+	style.WindowRounding = rounding;
+	style.ChildRounding = rounding;
+	style.FrameRounding = rounding;
 #else
 	float densityDpi = GetDensityDpi();
 	float densityScale = densityDpi / 160.0f;

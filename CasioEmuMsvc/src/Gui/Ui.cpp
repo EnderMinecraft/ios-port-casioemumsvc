@@ -68,6 +68,9 @@ Breakpoints* membp = 0;
 SnapshotWindow* snapshot_window = 0;
 
 std::vector<UIWindow*> windows{};
+static UIWindow* g_overlay_selected_window = nullptr;
+static bool g_overlay_combo_open = false;
+static bool g_overlay_combo_just_opened = false;
 
 #ifdef CASIOEMU_CORE_WEB
 SDL_Surface* background = nullptr;
@@ -254,24 +257,86 @@ static void RenderDebuggerGuiWindows() {
 	float buttonWidth = (totalWidth - spacingBetweenElements * 3) * 0.19f;
 	float comboWidth = totalWidth - (buttonWidth * 3) - (spacingBetweenElements * 3);
 
-	static UIWindow* current_filter = 0;
-	ImGui::SetNextItemWidth(comboWidth);
-	if (ImGui::BeginCombo("##cb", current_filter ? current_filter->name : 0)) {
-		for (int n = 0; n < windows.size(); n++) {
-			bool is_selected = (current_filter == windows[n]);
-			if (ImGui::Selectable(windows[n]->name, is_selected))
-				current_filter = windows[n];
-			if (is_selected)
-				ImGui::SetItemDefaultFocus();
+	ImVec2 comboScreenPos = ImGui::GetCursorScreenPos();
+	ImVec2 comboSize(comboWidth, tm.buttonHeight * 1.2f);
+	if (ImGui::Button(g_overlay_selected_window ? g_overlay_selected_window->name : "##cb_empty", comboSize)) {
+		g_overlay_combo_open = !g_overlay_combo_open;
+		g_overlay_combo_just_opened = g_overlay_combo_open;
+	}
+	{
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		float arrowH = ImGui::GetFontSize() * 0.32f;
+		float arrowW = arrowH * 1.6f;
+		float cx = comboScreenPos.x + comboSize.x - arrowW - tm.padding * 1.5f;
+		float cy = comboScreenPos.y + comboSize.y * 0.5f;
+		ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
+		if (g_overlay_combo_open) {
+			dl->AddTriangleFilled(ImVec2(cx, cy + arrowH * 0.5f),
+				ImVec2(cx + arrowW, cy + arrowH * 0.5f),
+				ImVec2(cx + arrowW * 0.5f, cy - arrowH * 0.5f), col);
+		} else {
+			dl->AddTriangleFilled(ImVec2(cx, cy - arrowH * 0.5f),
+				ImVec2(cx + arrowW, cy - arrowH * 0.5f),
+				ImVec2(cx + arrowW * 0.5f, cy + arrowH * 0.5f), col);
 		}
-		ImGui::EndCombo();
+	}
+	if (g_overlay_combo_open) {
+		float dropdownY = comboScreenPos.y + comboSize.y;
+		float maxPopupHeight = ImGui::GetIO().DisplaySize.y - dropdownY - tm.padding * 2.0f;
+#ifdef CASIOEMU_IOS
+		float iosBottom = 0.0f, tmpTop = 0.0f, tmpLeft = 0.0f, tmpRight = 0.0f;
+		casioemu::ios::GetSafeAreaInsets(tmpTop, iosBottom, tmpLeft, tmpRight);
+		maxPopupHeight -= iosBottom;
+#endif
+		ImGui::SetNextWindowPos(ImVec2(comboScreenPos.x, dropdownY));
+		ImGui::SetNextWindowSize(ImVec2(comboWidth, 0));
+		ImGui::SetNextWindowSizeConstraints(ImVec2(comboWidth, 0), ImVec2(comboWidth, std::max(maxPopupHeight, tm.buttonHeight * 3.0f)));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(tm.padding, tm.padding * 1.2f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(tm.padding, tm.padding * 0.9f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, tm.padding * 2.2f);
+		if (ImGui::Begin("##cb_dropdown", nullptr,
+			ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+			ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
+			ImGuiWindowFlags_NoSavedSettings |
+			ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
+			ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+			static ImVec2 outsideClickStartPos;
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+				!ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
+				outsideClickStartPos = ImGui::GetMousePos();
+			}
+			bool clickedOutside = false;
+			if (!g_overlay_combo_just_opened &&
+				!ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup) &&
+				ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+				ImVec2 delta = ImVec2(
+					ImGui::GetMousePos().x - outsideClickStartPos.x,
+					ImGui::GetMousePos().y - outsideClickStartPos.y);
+				constexpr float kTapMoveThreshold = 10.0f;
+				if (delta.x * delta.x + delta.y * delta.y <= kTapMoveThreshold * kTapMoveThreshold) {
+					clickedOutside = true;
+				}
+			}
+			for (auto* w : windows) {
+				if (!w) continue;
+				bool is_selected = (g_overlay_selected_window == w);
+				if (ImGui::Selectable(w->name, is_selected)) {
+					g_overlay_selected_window = w;
+					g_overlay_combo_open = false;
+				}
+			}
+			if (clickedOutside) g_overlay_combo_open = false;
+			g_overlay_combo_just_opened = false;
+		}
+		ImGui::End();
+		ImGui::PopStyleVar(3);
 	}
 
 	ImGui::SameLine(0, spacingBetweenElements);
 	ImVec2 buttonSize(buttonWidth, tm.buttonHeight * 1.2f);
 	if (ImGui::Button("Open", buttonSize)) {
-		if (current_filter != 0)
-			current_filter->open = true;
+		if (g_overlay_selected_window != nullptr)
+			g_overlay_selected_window->open = true;
 	}
 
 	ImGui::SameLine(0, spacingBetweenElements);
@@ -487,6 +552,9 @@ void CleanupWebDebuggerGuiWindows() {
 	}
 	windows.clear();
 	g_labels.clear();
+	g_overlay_selected_window = nullptr;
+	g_overlay_combo_open = false;
+	g_overlay_combo_just_opened = false;
 	injector = nullptr;
 	membp = nullptr;
 	top_bar_size = 0;
