@@ -26,7 +26,7 @@ namespace casioemu::ios {
 	void ShareFile(const std::string& path);
 	bool IsSystemDarkMode();
 	std::string GetSystemUIFontPath();
-	std::string GetSystemMonoFontPath();
+	std::string GetSystemCJKFontPath(const std::string& preference);
 	void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks);
 	void HideNativeToolPill();
 }

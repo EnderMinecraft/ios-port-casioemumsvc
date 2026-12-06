@@ -6,6 +6,7 @@
 #include "Localization.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <CoreText/CoreText.h>
 
 namespace casioemu::ios {
 
@@ -189,18 +190,31 @@ std::string GetSystemUIFontPath() {
 }
 
 
-std::string GetSystemMonoFontPath() {
+std::string GetSystemCJKFontPath(const std::string& preference) {
 	@autoreleasepool {
-		NSArray<NSString*>* candidates = @[
-			@"/System/Library/Fonts/Core/Menlo.ttc",
-			@"/System/Library/Fonts/Menlo.ttc",
-			@"/System/Library/Fonts/Core/Courier.ttc"
-		];
-		NSFileManager* fm = [NSFileManager defaultManager];
-		for (NSString* path in candidates) {
-			if ([fm isReadableFileAtPath:path]) {
-				return std::string([path UTF8String]);
+		CFStringRef sample = CFSTR("中文测试");
+		if (preference == "JP") {
+			sample = CFSTR("日本語あいうえお");
+		} else if (preference == "KR") {
+			sample = CFSTR("한국어테스트");
+		}
+		CTFontRef baseFont = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 15.0, NULL);
+		if (baseFont) {
+			CTFontRef fallbackFont = CTFontCreateForString(baseFont, sample, CFRangeMake(0, CFStringGetLength(sample)));
+			if (fallbackFont) {
+				CFURLRef url = (CFURLRef)CTFontCopyAttribute(fallbackFont, kCTFontURLAttribute);
+				if (url) {
+					NSString* path = [(__bridge NSURL*)url path];
+					CFRelease(url);
+					if (path && [[NSFileManager defaultManager] isReadableFileAtPath:path]) {
+						CFRelease(fallbackFont);
+						CFRelease(baseFont);
+						return std::string([path UTF8String]);
+					}
+				}
+				CFRelease(fallbackFont);
 			}
+			CFRelease(baseFont);
 		}
 		return "";
 	}

@@ -82,7 +82,7 @@ public:
 			last_is_landscape = isLandscape;
 			ImGui::SetNextWindowSize(clampedSize, cond);
 			ImGui::SetNextWindowPos(ImVec2(posX, minY), cond);
-			ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f, 160.0f), ImVec2(maxW, maxH));
+			ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f, 160.0f), ImVec2(FLT_MAX, FLT_MAX));
 		}
 #else
 		ImGui::SetNextWindowSize(inital_size, ImGuiCond_FirstUseEver);

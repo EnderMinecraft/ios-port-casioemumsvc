@@ -199,15 +199,6 @@ struct MemoryEditor {
 		s.WindowWidth = s.PosAsciiEnd + style.ScrollbarSize + style.WindowPadding.x * 2 + s.GlyphWidth;
 	}
 	void DrawContents(void* mem_data_void, size_t mem_size, size_t base_display_addr = 0x0000) {
-		struct ScopedMonoFont {
-			bool pushed = false;
-			ScopedMonoFont() {
-				if (ImFont* f = GetMonoFont()) { ImGui::PushFont(f); pushed = true; }
-			}
-			~ScopedMonoFont() {
-				if (pushed) ImGui::PopFont();
-			}
-		} scoped_mono_font;
 		if (Cols < 1)
 			Cols = 1;
 
