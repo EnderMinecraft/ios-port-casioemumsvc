@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${ROOT_DIR}/build-ios"
 OUT_DIR="${BUILD_DIR}/ipa-out"
-IPA_NAME="CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa"
+IPA_NAME="CasioEmuMsvc-iOS.ipa"
 
 CMAKE_ARGS=(
     -S "${ROOT_DIR}"
