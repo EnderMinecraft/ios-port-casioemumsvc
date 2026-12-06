@@ -570,6 +570,7 @@ int main(int argc, char* argv[]) {
 		SDL_FreeSurface(background);
 		background = nullptr;
 	}
+	emulator.StopExecution();
 	const bool return_to_menu = emulator.ReturnToMenuRequested() && !launched_with_model;
 	if (!no_dbg && guiCreated) {
 		gui_cleanup_session();

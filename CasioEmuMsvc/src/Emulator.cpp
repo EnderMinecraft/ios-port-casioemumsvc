@@ -534,13 +534,7 @@ namespace casioemu {
 
 	Emulator::~Emulator() {
 		if (!headless) {
-			if (emu_tick_timer_id) {
-				SDL_RemoveTimer(emu_tick_timer_id);
-				emu_tick_timer_id = 0;
-			}
-			if (tick_thread && tick_thread->joinable())
-				tick_thread->join();
-			delete tick_thread;
+			StopExecution();
 
 			// std::lock_guard<decltype(access_mx)> access_lock(access_mx);
 			// Peripherals own SDL resources (including screen capture and mirror
@@ -894,6 +888,18 @@ namespace casioemu {
 
 	bool Emulator::GetPaused() {
 		return Paused.load(std::memory_order_relaxed);
+	}
+
+	void Emulator::StopExecution() {
+		running = false;
+		if (emu_tick_timer_id) {
+			SDL_RemoveTimer(emu_tick_timer_id);
+			emu_tick_timer_id = 0;
+		}
+		if (tick_thread && tick_thread->joinable())
+			tick_thread->join();
+		delete tick_thread;
+		tick_thread = nullptr;
 	}
 
 	void Emulator::Shutdown() {

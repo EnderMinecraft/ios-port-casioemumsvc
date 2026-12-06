@@ -72,3 +72,5 @@ inline void SetupHook(std::function<void(TArgs...)>& func, auto lambda) {
 		};
 	}
 }
+
+void ClearAllHooks();

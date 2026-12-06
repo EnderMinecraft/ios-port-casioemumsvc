@@ -9,6 +9,7 @@
 #include "CodeViewer.hpp"
 #include "Editors.h"
 #include "HwController.h"
+#include "Hooks.h"
 #include "Injector.hpp"
 #include "LabelFile.h"
 #include "LabelViewer.h"
@@ -597,15 +598,20 @@ namespace UIHelpers {
 
 void gui_cleanup_session() {
 #ifndef CASIOEMU_CORE_WEB
+	ClearAllHooks();
 	for (auto* win : windows) {
 		delete win;
 	}
 	windows.clear();
+	g_labels.clear();
 	code_viewer = nullptr;
 	snapshot_window = nullptr;
+	injector = nullptr;
+	membp = nullptr;
 	me_mmu = nullptr;
 	m_emu = nullptr;
 	n_ram_buffer = nullptr;
+	top_bar_size = 0;
 
 	ImGui_ImplSDLRenderer2_Shutdown();
 	ImGui_ImplSDL2_Shutdown();

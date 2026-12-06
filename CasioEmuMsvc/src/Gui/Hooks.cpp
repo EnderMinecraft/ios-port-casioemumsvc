@@ -22,3 +22,22 @@ std::function<void(casioemu::Chipset&, InterruptEventArgs&)> on_eps_interrupt;
 
 std::function<void(const StandaloneFunctionEventArgs&)> on_t4x_call_function;
 std::function<void(const StandaloneFunctionEventArgs&)> on_t4x_function_return;
+
+void ClearAllHooks() {
+	on_instruction = nullptr;
+	on_call_function = nullptr;
+	on_function_return = nullptr;
+	on_memory_read = nullptr;
+	on_memory_write = nullptr;
+	on_brk = nullptr;
+	on_interrupt = nullptr;
+	on_reset = nullptr;
+	on_eps_instruction = nullptr;
+	on_eps_call_function = nullptr;
+	on_eps_function_return = nullptr;
+	on_eps_memory_read = nullptr;
+	on_eps_memory_write = nullptr;
+	on_eps_interrupt = nullptr;
+	on_t4x_call_function = nullptr;
+	on_t4x_function_return = nullptr;
+}
