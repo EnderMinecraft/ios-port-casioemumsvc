@@ -2,13 +2,13 @@
 
 <img src="ios/icons/AppIcon60x60@3x.png" width="96" alt="CasioEmuMsvc Logo"/>
 
-# CasioEmuMsvc (iOS 14+ Port)
+# CasioEmuMsvc (iOS Port)
 
 **An unofficial iOS 14.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators, packaged for TrollStore and LiveContainer.**
 
 
 [![License](https://img.shields.io/github/license/EnderMinecraft/ios-port-casioemumsvc)](LICENSE)
-[![Platform](https://img.shields.io/badge/%E2%80%8B-iOS%2016%2B-7f7dff?logo=apple&logoColor=white)]()
+[![Platform](https://img.shields.io/badge/%E2%80%8B-iOS%2014%2B-7f7dff?logo=apple&logoColor=white)]()
 [![Stars](https://img.shields.io/github/stars/EnderMinecraft/ios-port-casioemumsvc)](https://github.com/EnderMinecraft/ios-port-casioemumsvc/stargazers)
 [![Discord](https://img.shields.io/discord/NM39VPdJTf?label=Discord&logo=discord&)](https://discord.gg/NM39VPdJTf)
 [![Build iOS IPA](https://github.com/EnderMinecraft/ios-port-casioemumsvc/actions/workflows/build.yml/badge.svg)](https://github.com/EnderMinecraft/ios-port-casioemumsvc/actions/workflows/build.yml)
