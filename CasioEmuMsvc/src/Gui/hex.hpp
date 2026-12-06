@@ -50,7 +50,8 @@
 
 #include "imgui/imgui.h"
 #include <optional>
-#include <stdint.h> // uint8_t, etc.
+#include <stdint.h>
+#include "Gui.h" // uint8_t, etc.
 #include <stdio.h>	// sprintf, scanf
 #include <string>
 #include <vector>

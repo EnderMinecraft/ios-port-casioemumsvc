@@ -571,6 +571,7 @@ elseif(BUILD_EXECUTABLE)
         find_library(UT_FRAMEWORK UniformTypeIdentifiers REQUIRED)
         find_library(SECURITY_FRAMEWORK Security REQUIRED)
         find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+        find_library(CORETEXT_FRAMEWORK CoreText REQUIRED)
         # SDL_image (static) uses ImageIO (CGImageSource*) for PNG/JPEG decoding on iOS.
         find_library(IMAGEIO_FRAMEWORK ImageIO REQUIRED)
         find_library(MOBILECORESERVICES_FRAMEWORK MobileCoreServices)
@@ -591,6 +592,7 @@ elseif(BUILD_EXECUTABLE)
             ${UT_FRAMEWORK}
             ${SECURITY_FRAMEWORK}
             ${COREFOUNDATION_FRAMEWORK}
+            ${CORETEXT_FRAMEWORK}
             ${IMAGEIO_FRAMEWORK}
             ${MOBILECORESERVICES_FRAMEWORK}
         )

@@ -21,6 +21,7 @@ public:
 	void SetScrollHitTest(ScrollHitTest scrollHitTest);
 
 	bool HandleEvent(const SDL_Event& event, int windowW, int windowH);
+	void Update(float deltaSeconds);
 
 	void RenderDebug(SDL_Renderer* renderer) const;
 
@@ -94,6 +95,11 @@ private:
 	TouchTrail secondaryTrail_;
 
 	bool leftButtonDown_ = false;
+	float scrollVelocityY_ = 0.0f;
+	Uint32 lastScrollTime_ = 0;
+	float lastScrollX_ = 0.0f;
+	float lastScrollY_ = 0.0f;
+	TouchTarget scrollTarget_ = TouchTarget::ImGui;
 
 	const float dragThresholdPixels_ = 10.0f;
 	const Uint32 longPressDelayMs_ = 500;

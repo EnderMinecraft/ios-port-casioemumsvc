@@ -28,6 +28,7 @@
 	CFG_STR(injectionFilePath, 256, THEME_DEFAULT_INJECTION_FILE_PATH)\
 	CFG_VAR(bool, lowPerformanceMode, false)\
 	CFG_VAR(bool, enableAutoTint, false)\
+	CFG_VAR(bool, followSystemTheme, true)\
 	CFG_VAR(ImVec4, seedColor, ImVec4(0.5f, 0.5f, 0.5f, 1.0f))\
 	CFG_VAR(bool, enableDiscordRPC, true)\
 	CFG_VAR(int, windowX, SDL_WINDOWPOS_CENTERED)\

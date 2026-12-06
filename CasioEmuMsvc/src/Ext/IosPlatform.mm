@@ -231,37 +231,18 @@ static casioemu::ios::NativeModelBrowserCallbacks g_browserCallbacks;
 static UINavigationController* g_browserNavController = nil;
 
 static UIWindow* g_transitionOverlayWindow = nil;
-static BOOL g_transitionSlideLeft = YES;
 
 static UIWindow* FindKeyUIWindow();
 
-static void FinishScreenTransitionOverlay() {
-	if (!g_transitionOverlayWindow || g_transitionOverlayWindow.hidden) return;
-	CGFloat w = g_transitionOverlayWindow.bounds.size.width;
-	if (w <= 0.0) w = [UIScreen mainScreen].bounds.size.width;
-	CGFloat tx = g_transitionSlideLeft ? -w : w;
-	[UIView animateWithDuration:0.28 delay:0.02 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-		g_transitionOverlayWindow.transform = CGAffineTransformMakeTranslation(tx, 0.0);
-	} completion:^(BOOL finished) {
-		g_transitionOverlayWindow.hidden = YES;
-		g_transitionOverlayWindow.transform = CGAffineTransformIdentity;
-		for (UIView* sub in [g_transitionOverlayWindow.subviews copy]) {
-			[sub removeFromSuperview];
-		}
-	}];
-}
-
-static void BeginScreenTransitionOverlay(BOOL slideLeft) {
+static void BeginScreenTransitionOverlay() {
 	UIWindow* keyWindow = FindKeyUIWindow();
 	if (!keyWindow || !keyWindow.windowScene) return;
-	g_transitionSlideLeft = slideLeft;
 	if (!g_transitionOverlayWindow) {
 		g_transitionOverlayWindow = [[UIWindow alloc] initWithWindowScene:keyWindow.windowScene];
 		g_transitionOverlayWindow.windowLevel = UIWindowLevelAlert - 1.0;
 		g_transitionOverlayWindow.userInteractionEnabled = NO;
 		g_transitionOverlayWindow.backgroundColor = [UIColor systemBackgroundColor];
 	}
-	g_transitionOverlayWindow.transform = CGAffineTransformIdentity;
 	UIView* snap = [keyWindow snapshotViewAfterScreenUpdates:NO];
 	for (UIView* sub in [g_transitionOverlayWindow.subviews copy]) {
 		[sub removeFromSuperview];
@@ -275,10 +256,31 @@ static void BeginScreenTransitionOverlay(BOOL slideLeft) {
 	g_transitionOverlayWindow.hidden = NO;
 
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-		if (g_transitionOverlayWindow && !g_transitionOverlayWindow.hidden) {
-			FinishScreenTransitionOverlay();
+		if (g_transitionOverlayWindow && !g_transitionOverlayWindow.hidden && g_transitionOverlayWindow.alpha > 0.0) {
+			[UIView animateWithDuration:0.2 animations:^{
+				g_transitionOverlayWindow.alpha = 0.0;
+			} completion:^(BOOL finished) {
+				if (finished) {
+					g_transitionOverlayWindow.hidden = YES;
+					for (UIView* sub in [g_transitionOverlayWindow.subviews copy]) {
+						[sub removeFromSuperview];
+					}
+				}
+			}];
 		}
 	});
+}
+
+static void FinishScreenTransitionOverlay() {
+	if (!g_transitionOverlayWindow || g_transitionOverlayWindow.hidden) return;
+	[UIView animateWithDuration:0.22 delay:0.04 options:UIViewAnimationOptionCurveEaseOut animations:^{
+		g_transitionOverlayWindow.alpha = 0.0;
+	} completion:^(BOOL finished) {
+		g_transitionOverlayWindow.hidden = YES;
+		for (UIView* sub in [g_transitionOverlayWindow.subviews copy]) {
+			[sub removeFromSuperview];
+		}
+	}];
 }
 
 static UIWindow* FindKeyUIWindow() {
@@ -549,9 +551,9 @@ static NSString* LocalizedSheetString(
 			cell.accessoryType = (!settings.followSystemTheme && settings.isDarkMode) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 		}
 	} else if (indexPath.section == 1) {
-		cell.textLabel.text = LocalizedSheetString(nullptr, "Haptic Feedback", "Phản hồi xúc giác", "触觉反馈", "触覚フィードバック", "햅틱 피드백", "Тактильный отклик", "Retour haptique", "Haptisches Feedback", "Respuesta háptica");
+		cell.textLabel.text = LocalizedSheetString(nullptr, "Disable Vibration", "Tắt rung", "禁用振动", "振動を無効化", "진동 끄기", "Отключить вибрацию", "Désactiver les vibrations", "Vibration deaktivieren", "Desactivar vibración");
 		UISwitch* sw = [[UISwitch alloc] init];
-		sw.on = !setting_DisableVibration;
+		sw.on = setting_DisableVibration;
 		[sw addTarget:self action:@selector(onToggleVibration:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = sw;
 	} else {
@@ -565,7 +567,7 @@ static NSString* LocalizedSheetString(
 }
 
 - (void)onToggleVibration:(UISwitch*)sender {
-	setting_DisableVibration = !sender.isOn;
+	setting_DisableVibration = sender.isOn;
 }
 
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
@@ -1440,7 +1442,7 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 void HideNativeToolPill() {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			BeginScreenTransitionOverlay(NO);
+			BeginScreenTransitionOverlay();
 			if (g_nativeToolPillContainer) {
 				[g_nativeToolPillContainer removeFromSuperview];
 				g_nativeToolPillContainer = nil;
@@ -1525,7 +1527,7 @@ void PromptPassword(const std::string& title, const std::string& message, std::f
 void HideNativeModelBrowser() {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			BeginScreenTransitionOverlay(YES);
+			BeginScreenTransitionOverlay();
 			if (g_browserNavController) {
 				[g_browserNavController dismissViewControllerAnimated:NO completion:nil];
 				g_browserNavController = nil;

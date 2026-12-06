@@ -52,6 +52,7 @@ bool TouchMouseTranslator::HandleFingerDown(
 	const float y = finger.y * static_cast<float>(windowH);
 
 	if (!primary_.active) {
+		scrollVelocityY_ = 0.0f;
 		const bool hitImGui =
 			guiHitTest_ ? guiHitTest_(x, y) : false;
 		const TouchTarget target =
@@ -107,6 +108,7 @@ bool TouchMouseTranslator::HandleFingerUp(
 
 		if (primary_.scrolling) {
 			primary_.scrolling = false;
+			if (std::abs(scrollVelocityY_) < 80.0f) scrollVelocityY_ = 0.0f;
 		}
 		else if (primary_.dragging || leftButtonDown_) {
 			// 正在拖拽中 → 释放左键
@@ -249,6 +251,16 @@ void TouchMouseTranslator::HandleSingleFingerMove(
 
 	if (state.scrolling) {
 		const float moveY = y - state.currentY;
+		const Uint32 now = SDL_GetTicks();
+		const float dt = (lastScrollTime_ > 0 && now > lastScrollTime_) ? (static_cast<float>(now - lastScrollTime_) * 0.001f) : 0.016f;
+		lastScrollTime_ = now;
+		lastScrollX_ = state.startX;
+		lastScrollY_ = state.startY;
+		scrollTarget_ = state.target;
+		if (dt > 0.001f) {
+			float instVel = std::clamp(moveY / dt, -3000.0f, 3000.0f);
+			scrollVelocityY_ = scrollVelocityY_ * 0.4f + instVel * 0.6f;
+		}
 		if (std::abs(moveY) > 0.5f) {
 			EmitMouseWheel(state.target, moveY, state.startX, state.startY);
 		}
@@ -599,4 +611,13 @@ void TouchMouseTranslator::EmitMouseWheel(
 #endif
 
 	sink_(event, target);
+}
+void TouchMouseTranslator::Update(float deltaSeconds) {
+	if (primary_.active || std::abs(scrollVelocityY_) < 15.0f) {
+		if (!primary_.active) scrollVelocityY_ = 0.0f;
+		return;
+	}
+	const float dt = std::clamp(deltaSeconds, 0.001f, 0.05f);
+	EmitMouseWheel(scrollTarget_, scrollVelocityY_ * dt, lastScrollX_, lastScrollY_);
+	scrollVelocityY_ *= std::exp(-6.0f * dt);
 }

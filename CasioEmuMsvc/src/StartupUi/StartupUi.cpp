@@ -782,7 +782,11 @@ namespace casioemu {
 			std::string checksum;
 			std::string checksum2;
 			std::string sum_good;
+			std::string interface_image_path;
 			bool realhw;
+			bool is_sample_rom = false;
+			bool enable_new_screen = false;
+			bool legacy_ko = false;
 			bool show_sum = true;
 		};
 		std::vector<Model> models;
@@ -874,6 +878,15 @@ namespace casioemu {
 							mod.path = dir;
 							mod.name = mi.model_name;
 							mod.realhw = mi.real_hardware;
+							mod.is_sample_rom = mi.is_sample_rom;
+							mod.enable_new_screen = mi.enable_new_screen;
+							mod.legacy_ko = mi.legacy_ko;
+							if (!mi.interface_path.empty()) {
+								std::filesystem::path ifacePath = dir.path() / mi.interface_path;
+								if (std::filesystem::exists(ifacePath, ec)) {
+									mod.interface_image_path = ifacePath.string();
+								}
+							}
 							mod.type = HardwareStartupFilter(mi.hardware_id);
 							{
 								std::filesystem::path romPath = dir.path() / mi.rom_path;
@@ -1503,11 +1516,22 @@ namespace casioemu {
 					RomPackage rp{};
 					Binary::Read(ifs, rp);
 					if (rp.IsEncrypted) {
-						show_password_input = true;
-						current_file = dropped;
-						current_rp = std::move(rp);
-						password_error = false;
-						std::fill((volatile char*)password, (volatile char*)password + 256, 0);
+						auto rpPtr = std::make_shared<RomPackage>(std::move(rp));
+						auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
+						*promptFn = [this, rpPtr, dropped, promptFn](const std::string& msg) {
+							casioemu::ios::PromptPassword("", msg, [this, rpPtr, dropped, promptFn](const std::string& pwd) {
+								if (pwd.empty()) return;
+								try {
+									rpPtr->Decrypt(pwd.c_str());
+									std::string unique_dirname = create_unique_directory(dropped.stem().string());
+									rpPtr->ExtractTo("./models/" + unique_dirname);
+									Reload();
+								} catch (const std::exception&) {
+									(*promptFn)("Incorrect password. Please try again:");
+								}
+							});
+						};
+						(*promptFn)("This ROM package is encrypted.");
 					} else {
 						std::string unique_dirname = create_unique_directory(dropped.stem().string());
 						rp.ExtractTo("./models/" + unique_dirname);
@@ -2175,6 +2199,138 @@ StartupSelection sui_loop() {
 	ThemeManager::Instance().RequestFontRebuild();
 	ThemeManager::Instance().ProcessFontRebuild();
 	auto frame_event = SDL_RegisterEvents(1);
+#ifdef CASIOEMU_IOS
+	bool was_loading_models = ui.loading;
+	{
+		casioemu::ios::NativeModelBrowserCallbacks bcb;
+		bcb.getModels = [&ui]() -> std::vector<casioemu::ios::NativeModelEntry> {
+			std::vector<casioemu::ios::NativeModelEntry> out;
+			if (ui.loading) return out;
+			out.reserve(ui.models.size());
+			for (const auto& m : ui.models) {
+				casioemu::ios::NativeModelEntry e;
+				e.path = m.path.string();
+				e.name = m.name;
+				e.version = m.version;
+				e.type = m.type;
+				e.id = m.id;
+				e.checksum = m.checksum;
+				e.interfaceImagePath = m.interface_image_path;
+				e.realhw = m.realhw;
+				e.isRecent = std::find(ui.recently_used.begin(), ui.recently_used.end(), e.path) != ui.recently_used.end();
+				e.isSampleRom = m.is_sample_rom;
+				e.enableNewScreen = m.enable_new_screen;
+				e.legacyKo = m.legacy_ko;
+				out.push_back(std::move(e));
+			}
+			return out;
+		};
+		bcb.launchModel = [&ui, frame_event](const std::string& path) {
+			ui.selected_path = path;
+			auto iter = std::find(ui.recently_used.begin(), ui.recently_used.end(), path);
+			if (iter != ui.recently_used.end())
+				ui.recently_used.erase(iter);
+			ui.recently_used.insert(ui.recently_used.begin(), path);
+			if (ui.recently_used.size() > 5)
+				ui.recently_used.resize(5);
+			SDL_Event se{};
+			se.type = frame_event;
+			if (window2) se.user.windowID = SDL_GetWindowID(window2);
+			SDL_PushEvent(&se);
+		};
+		bcb.reloadModels = [&ui]() {
+			if (!ui.loading) ui.Reload();
+		};
+		bcb.importModel = [&ui]() {
+			SystemDialogs::OpenFileDialog([&ui](std::filesystem::path f) {
+				try {
+					std::ifstream ifs{f, std::ios::binary};
+					if (!ifs) throw std::runtime_error("Cannot open selected file.");
+					auto rp = std::make_shared<RomPackage>();
+					Binary::Read(ifs, *rp);
+					if (rp->IsEncrypted) {
+						auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
+						*promptFn = [&ui, rp, f, promptFn](const std::string& msg) {
+							casioemu::ios::PromptPassword("", msg, [&ui, rp, f, promptFn](const std::string& pwd) {
+								if (pwd.empty()) return;
+								try {
+									rp->Decrypt(pwd.c_str());
+									std::string unique_dirname = ui.create_unique_directory(f.stem().string());
+									rp->ExtractTo("./models/" + unique_dirname);
+									ui.Reload();
+								} catch (const std::exception&) {
+									(*promptFn)("Incorrect password. Please try again:");
+								}
+							});
+						};
+						(*promptFn)("This ROM package is encrypted.");
+					} else {
+						std::string unique_dirname = ui.create_unique_directory(f.stem().string());
+						rp->ExtractTo("./models/" + unique_dirname);
+						ui.Reload();
+					}
+				} catch (const std::exception& e) {
+					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
+				}
+			});
+		};
+		bcb.editModel = [&ui](const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, std::string& outError) -> bool {
+			try {
+				casioemu::ModelInfo mi{};
+				if (!casioemu::LoadModelInfoFromFolder(path, mi, nullptr, &outError)) {
+					return false;
+				}
+				mi.model_name = newName;
+				mi.real_hardware = realHw;
+				mi.is_sample_rom = sampleRom;
+				mi.enable_new_screen = newScreen;
+				mi.legacy_ko = legacyKo;
+				casioemu::SaveModelInfoJson(path, mi);
+				if (!ui.loading) ui.Reload();
+				return true;
+			} catch (const std::exception& e) {
+				outError = e.what();
+				return false;
+			}
+		};
+		bcb.exportModel = [](const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError) -> bool {
+			try {
+				RomPackage rp{};
+				rp.Load(path);
+				if (useEncryption) {
+					rp.Encrypt(password.empty() ? "0x0d000721" : password.c_str());
+				}
+				std::filesystem::path srcPath(path);
+				std::string baseName = srcPath.filename().string();
+				if (baseName.empty()) baseName = "model";
+				std::filesystem::create_directories("exports");
+				std::filesystem::path outPath = std::filesystem::path("exports") / (baseName + ".package");
+				std::ofstream ofs(outPath, std::ios::binary);
+				if (!ofs) {
+					outError = "Cannot create export file.";
+					return false;
+				}
+				Binary::Write(ofs, rp);
+				ofs.close();
+				outFilePath = std::filesystem::absolute(outPath).string();
+				return true;
+			} catch (const std::exception& e) {
+				outError = e.what();
+				return false;
+			}
+		};
+		bcb.deleteModel = [&ui](const std::string& path) -> bool {
+			std::error_code ec;
+			std::filesystem::remove_all(path, ec);
+			ui.recently_used.erase(
+			    std::remove(ui.recently_used.begin(), ui.recently_used.end(), path),
+			    ui.recently_used.end());
+			if (!ui.loading) ui.Reload();
+			return !ec;
+		};
+		casioemu::ios::ShowNativeModelBrowser(bcb);
+	}
+#endif
 	std::atomic<bool> exited = {false};
 	std::thread t3([&]() {
 		SDL_Event se{};
@@ -2241,6 +2397,9 @@ StartupSelection sui_loop() {
 			}
 		}
 		if (needs_render) {
+#ifdef CASIOEMU_IOS
+			startupTouchTranslator.Update(ImGui::GetIO().DeltaTime);
+#endif
 			ImGui_ImplSDLRenderer2_NewFrame();
 			ImGui_ImplSDL2_NewFrame();
 			ImGui::NewFrame();
@@ -2320,10 +2479,19 @@ StartupSelection sui_loop() {
 		}
 		DiscordRPC::Update();
 		ThemeManager::Instance().ProcessFontRebuild();
+#ifdef CASIOEMU_IOS
+		if (was_loading_models && !ui.loading) {
+			casioemu::ios::RefreshNativeModelBrowser();
+		}
+		was_loading_models = ui.loading;
+#endif
 		if (!ui.selected_path.empty()) {
 			done = true;
 		}
 	}
+#ifdef CASIOEMU_IOS
+	casioemu::ios::HideNativeModelBrowser();
+#endif
 	exited = true;
 	if (t3.joinable()) {
 		t3.join();
