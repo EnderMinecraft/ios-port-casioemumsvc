@@ -530,11 +530,11 @@ static NSString* LocalizedSheetString(
 		} else {
 			tm.SetDarkMode();
 		}
-		if (g_browserNavController) {
+		if (casioemu::ios::g_browserNavController) {
 			if (settings.followSystemTheme) {
-				g_browserNavController.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+				casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
 			} else {
-				g_browserNavController.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+				casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 			}
 		}
 		[tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
