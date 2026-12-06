@@ -791,6 +791,34 @@ namespace casioemu {
 			bool show_sum = true;
 		};
 		std::vector<Model> models;
+		std::map<std::string, std::string> model_aliases;
+
+		void LoadModelAliases() {
+			model_aliases.clear();
+			try {
+				std::ifstream ifs("model_aliases.json");
+				if (!ifs) return;
+				nlohmann::json j = nlohmann::json::parse(ifs);
+				if (j.is_object()) {
+					for (auto it = j.begin(); it != j.end(); ++it) {
+						if (it.value().is_string()) {
+							model_aliases[it.key()] = it.value().get<std::string>();
+						}
+					}
+				}
+			} catch (...) {}
+		}
+
+		void SaveModelAliases() const {
+			try {
+				nlohmann::json j = nlohmann::json::object();
+				for (const auto& [k, v] : model_aliases) {
+					j[k] = v;
+				}
+				std::ofstream ofs("model_aliases.json", std::ios::trunc);
+				if (ofs) ofs << j.dump(2) << '\n';
+			} catch (...) {}
+		}
 		std::filesystem::path selected_path{};
 		std::shared_ptr<ModelResourceStore> selected_resources;
 		char online_api[512] = "";
@@ -858,6 +886,7 @@ namespace casioemu {
 			else {
 				printf("[StartupUI][Warn] \"roms.db\" not found. Names may be inaccurate!\n");
 			}
+			LoadModelAliases();
 			Reload();
 		}
 		void Reload() {
@@ -880,6 +909,9 @@ namespace casioemu {
 							Model mod{};
 							mod.path = dir;
 							mod.name = mi.model_name;
+							if (auto ait = model_aliases.find(dir.path().filename().string()); ait != model_aliases.end() && !ait->second.empty()) {
+								mod.name = ait->second;
+							}
 							mod.realhw = mi.real_hardware;
 							mod.is_sample_rom = mi.is_sample_rom;
 							mod.enable_new_screen = mi.enable_new_screen;
@@ -2296,28 +2328,39 @@ StartupSelection sui_loop() {
 		};
 		bcb.editModel = [&ui](const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, const std::string& clockOverrideHz, std::string& outError) -> bool {
 			try {
-				casioemu::ModelInfo mi{};
-				if (!casioemu::LoadModelInfoFromFolder(path, mi, nullptr, &outError)) {
-					return false;
-				}
-				mi.model_name = newName;
-				mi.real_hardware = realHw;
-				mi.is_sample_rom = sampleRom;
-				mi.enable_new_screen = newScreen;
-				mi.legacy_ko = legacyKo;
 				std::string cleanClock;
 				if (!clockOverrideHz.empty()) {
 					unsigned long long hz = std::stoull(clockOverrideHz);
 					if (hz > 0) cleanClock = std::to_string(hz);
 				}
-				if (!cleanClock.empty()) {
-					mi.extra["clock_override_hz"] = cleanClock;
-				} else {
-					mi.extra.erase("clock_override_hz");
+				std::filesystem::path modelDir(path);
+				ui.model_aliases[modelDir.filename().string()] = newName;
+				ui.SaveModelAliases();
+
+				casioemu::ModelInfo mi{};
+				if (casioemu::LoadModelInfoFromFolder(path, mi, nullptr, &outError)) {
+					std::string oldClock;
+					if (auto it = mi.extra.find("clock_override_hz"); it != mi.extra.end()) oldClock = it->second;
+					bool hwChanged = (mi.real_hardware != realHw ||
+					                  mi.is_sample_rom != sampleRom ||
+					                  mi.enable_new_screen != newScreen ||
+					                  mi.legacy_ko != legacyKo ||
+					                  oldClock != cleanClock);
+					if (hwChanged) {
+						mi.real_hardware = realHw;
+						mi.is_sample_rom = sampleRom;
+						mi.enable_new_screen = newScreen;
+						mi.legacy_ko = legacyKo;
+						if (!cleanClock.empty()) {
+							mi.extra["clock_override_hz"] = cleanClock;
+						} else {
+							mi.extra.erase("clock_override_hz");
+						}
+						casioemu::SaveModelInfoJson(path, mi);
+						casioemu::SaveModelInfoBinCache(path, mi);
+					}
 				}
-				casioemu::SaveModelInfoJson(path, mi);
-				std::error_code ec;
-				std::filesystem::remove(std::filesystem::path(path) / "config.bin", ec);
+
 				for (auto& m : ui.models) {
 					if (m.path.string() == path) {
 						m.name = newName;
@@ -2328,7 +2371,6 @@ StartupSelection sui_loop() {
 						m.clock_override_hz = cleanClock;
 					}
 				}
-				if (!ui.loading) ui.Reload();
 				return true;
 			} catch (const std::exception& e) {
 				outError = e.what();
