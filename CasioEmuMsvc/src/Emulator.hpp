@@ -79,7 +79,8 @@ namespace casioemu {
 		std::atomic<uint32_t> capture_background_rgb{0xd6e3d6};
 #endif
 
-		std::thread* tick_thread;
+		std::thread* tick_thread = nullptr;
+		SDL_TimerID emu_tick_timer_id = 0;
 
 		SpriteInfo interface_background;
 		SDL_Rect emu_rect{};

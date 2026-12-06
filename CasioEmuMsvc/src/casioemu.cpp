@@ -583,6 +583,8 @@ int main(int argc, char* argv[]) {
 #ifdef ENABLE_SENTRY
 	sentry_close();
 #endif
-  DiscordRPC::Shutdown();
+	DiscordRPC::Shutdown();
+	IMG_Quit();
+	SDL_Quit();
 	return 0;
 };

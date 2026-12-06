@@ -820,7 +820,9 @@ namespace casioemu {
 		bool show_update = false;
 		bool update_result_consumed = false;
 		StartupUi() {
+#ifndef CASIOEMU_IOS
 			update_checker.Start();
+#endif
 			std::ifstream api_settings{"online_api.cfg"};
 			if (api_settings) {
 				std::string value;
@@ -1381,6 +1383,7 @@ namespace casioemu {
 		}
 
 		void Render() {
+#ifndef CASIOEMU_IOS
 			if (update_checker.Ready() && !update_result_consumed) {
 				update_info = update_checker.TakeResult();
 				update_result_consumed = true;
@@ -1434,6 +1437,7 @@ namespace casioemu {
 					ImGui::EndPopup();
 				}
 			}
+#endif
 			auto& io = ImGui::GetIO();
 
 #ifdef CASIOEMU_MOBILE
@@ -1976,8 +1980,14 @@ public:
 	}
 	void RenderCore() override {
 		ImGui::TextWrapped(startup_copyright_warn);
-		if (ImGui::Button("CopyrightWatermark.Dismiss"_lc))
+		static bool dont_show_again = false;
+		ImGui::Checkbox("Don't show again", &dont_show_again);
+		if (ImGui::Button("CopyrightWatermark.Dismiss"_lc)) {
+			if (dont_show_again) {
+				std::ofstream flag("hide_copyright_warn.flag");
+			}
 			open = false;
+		}
 		if (ImGui::Button("CopyrightWatermark.Licenses"_lc)) {
 			windows3->push_back(new LicenseWindow());
 		}
@@ -2096,7 +2106,9 @@ StartupSelection sui_loop() {
 	ThemeManager::Instance().ApplyDefaultTheme();
 	ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w = 1.0f;
 #ifdef CASIOEMU_MOBILE
-	windows2->push_back(new CopyrightWatermark(windows2));
+	if (!std::filesystem::exists("hide_copyright_warn.flag")) {
+		windows2->push_back(new CopyrightWatermark(windows2));
+	}
 #endif
 	ImGui_ImplSDL2_InitForSDLRenderer(window2, renderer2);
 #ifdef CASIOEMU_IOS
@@ -2286,7 +2298,5 @@ StartupSelection sui_loop() {
 	else {
 		std::cout << "[Warn] Cannot write to recent.bin.\n";
 	}
-	IMG_Quit();
-	SDL_Quit();
 	return {ui.selected_path.string(), std::move(ui.selected_resources)};
 }

@@ -344,7 +344,7 @@ namespace casioemu {
 					}
 				}
 				});
-			SDL_AddTimer(
+			emu_tick_timer_id = SDL_AddTimer(
 				25,
 				[](Uint32 interval, void* param) -> Uint32 {
 					auto emu = ((Emulator*)param);
@@ -354,7 +354,7 @@ namespace casioemu {
 				this);
 		}
 		if (!ModelDefinition.real_hardware && limit_spd) {
-			SDL_AddTimer(
+			emu_tick_timer_id = SDL_AddTimer(
 				25,
 				[](Uint32 interval, void* param) -> Uint32 {
 					auto emu = ((Emulator*)param);
@@ -504,7 +504,7 @@ namespace casioemu {
 						}
 					}
 					});
-				SDL_AddTimer(
+				emu_tick_timer_id = SDL_AddTimer(
 					25,
 					[](Uint32 interval, void* param) -> Uint32 {
 						auto emu = ((Emulator*)param);
@@ -514,7 +514,7 @@ namespace casioemu {
 					this);
 			}
 			if (!ModelDefinition.real_hardware && limit_spd) {
-				SDL_AddTimer(
+				emu_tick_timer_id = SDL_AddTimer(
 					25,
 					[](Uint32 interval, void* param) -> Uint32 {
 						auto emu = ((Emulator*)param);
@@ -534,6 +534,10 @@ namespace casioemu {
 
 	Emulator::~Emulator() {
 		if (!headless) {
+			if (emu_tick_timer_id) {
+				SDL_RemoveTimer(emu_tick_timer_id);
+				emu_tick_timer_id = 0;
+			}
 			if (tick_thread && tick_thread->joinable())
 				tick_thread->join();
 			delete tick_thread;
