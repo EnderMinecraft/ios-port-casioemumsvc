@@ -293,8 +293,22 @@ void ThemeManager::UpdateUIScale() {
 	style.ScrollbarRounding = 12.0f;
 
 	const bool iosDark = m_settings.followSystemTheme ? casioemu::ios::IsSystemDarkMode() : m_settings.isDarkMode;
+	static bool s_hasLastIosDark = false;
+	static bool s_lastIosDark = false;
+	if (!s_hasLastIosDark || s_lastIosDark != iosDark) {
+		ImGuiStyle& baseStyle = iosDark ? m_settings.igs_dark : m_settings.igs_light;
+		EnsureThemeStyleInitialized(baseStyle, iosDark);
+		memcpy(style.Colors, baseStyle.Colors, sizeof(style.Colors));
+		s_hasLastIosDark = true;
+		s_lastIosDark = iosDark;
+	}
 	ImVec4* cols = style.Colors;
 	if (iosDark) {
+		cols[ImGuiCol_Text]             = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
+		cols[ImGuiCol_TextDisabled]     = ImVec4(0.55f, 0.55f, 0.58f, 1.00f);
+		cols[ImGuiCol_TitleBg]          = ImVec4(0.09f, 0.09f, 0.10f, 1.00f);
+		cols[ImGuiCol_TitleBgActive]    = ImVec4(0.12f, 0.12f, 0.14f, 1.00f);
+		cols[ImGuiCol_Border]           = ImVec4(0.24f, 0.24f, 0.27f, 0.65f);
 		cols[ImGuiCol_WindowBg]         = ImVec4(0.07f, 0.07f, 0.08f, 0.96f);
 		cols[ImGuiCol_ChildBg]          = ImVec4(0.11f, 0.11f, 0.12f, 0.96f);
 		cols[ImGuiCol_PopupBg]          = ImVec4(0.14f, 0.14f, 0.15f, 0.98f);
@@ -308,6 +322,11 @@ void ThemeManager::UpdateUIScale() {
 		cols[ImGuiCol_SliderGrab]       = ImVec4(0.04f, 0.52f, 1.00f, 1.00f);
 		cols[ImGuiCol_CheckMark]        = ImVec4(0.04f, 0.52f, 1.00f, 1.00f);
 	} else {
+		cols[ImGuiCol_Text]             = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
+		cols[ImGuiCol_TextDisabled]     = ImVec4(0.45f, 0.45f, 0.48f, 1.00f);
+		cols[ImGuiCol_TitleBg]          = ImVec4(0.92f, 0.92f, 0.94f, 1.00f);
+		cols[ImGuiCol_TitleBgActive]    = ImVec4(0.88f, 0.88f, 0.91f, 1.00f);
+		cols[ImGuiCol_Border]           = ImVec4(0.75f, 0.75f, 0.78f, 0.65f);
 		cols[ImGuiCol_WindowBg]         = ImVec4(0.95f, 0.95f, 0.97f, 0.98f);
 		cols[ImGuiCol_ChildBg]          = ImVec4(1.00f, 1.00f, 1.00f, 0.98f);
 		cols[ImGuiCol_PopupBg]          = ImVec4(1.00f, 1.00f, 1.00f, 0.99f);
