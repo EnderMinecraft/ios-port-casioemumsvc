@@ -795,6 +795,8 @@ namespace casioemu {
 		std::shared_ptr<ModelResourceStore> selected_resources;
 		char online_api[512] = "";
 		bool show_online_popup = false;
+		bool ios_online_active = false;
+		bool ios_online_was_open = false;
 		OnlineAuthRequest online_auth{};
 		std::unique_ptr<OnlineLoopbackServer> online_loopback;
 		std::string online_access_token;
