@@ -14,7 +14,7 @@ CMAKE_ARGS=(
     -DCMAKE_SYSTEM_NAME=iOS
     -DCMAKE_OSX_SYSROOT=iphoneos
     -DCMAKE_OSX_ARCHITECTURES=arm64
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
     -DBUILD_EXECUTABLE=ON
     -DBUILD_MCP_PLUGIN=OFF
     -DBUILD_LIBCURL_DOCS=OFF
@@ -29,7 +29,7 @@ if command -v ccache >/dev/null 2>&1; then
     )
 fi
 
-echo "[iOS Build] Configuring CMake (Ninja) for iOS 16.0+ (arm64)..."
+echo "[iOS Build] Configuring CMake (Ninja) for iOS 14.0+ (arm64)..."
 cmake "${CMAKE_ARGS[@]}"
 
 echo "[iOS Build] Building CasioEmuMsvc (Release, iphoneos)..."

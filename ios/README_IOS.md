@@ -1,8 +1,8 @@
-# CasioEmuMsvc iOS 16+ Port (TrollStore & LiveContainer)
+# CasioEmuMsvc iOS 14+ Port (TrollStore & LiveContainer)
 
 ## Target Support
-- **OS:** iOS / iPadOS 16.0+ (`arm64`, iPhone & iPad)
-- **Installers:** TrollStore (iOS 16.0–16.6.1, 16.7 RC, 17.0) and LiveContainer (iOS 16+)
+- **OS:** iOS / iPadOS 14.0+ (`arm64`, iPhone & iPad)
+- **Installers:** TrollStore (iOS 14.0–17.0) and LiveContainer (iOS 15+)
 - **JIT:** Not required (uses the ARM64 C++ interpreter; `JitU8` is x86-only)
 
 ## Building the `.ipa`

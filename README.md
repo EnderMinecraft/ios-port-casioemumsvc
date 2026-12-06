@@ -2,9 +2,9 @@
 
 <img src="ios/icons/AppIcon60x60@3x.png" width="96" alt="CasioEmuMsvc Logo"/>
 
-# CasioEmuMsvc (iOS 16+ Port)
+# CasioEmuMsvc (iOS 14+ Port)
 
-**An unofficial iOS 16.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators, packaged for TrollStore and LiveContainer.**
+**An unofficial iOS 14.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators, packaged for TrollStore and LiveContainer.**
 
 
 [![License](https://img.shields.io/github/license/EnderMinecraft/ios-port-casioemumsvc)](LICENSE)
@@ -25,7 +25,7 @@
 
 ## iOS Port Features
 
-- **iOS 16.0+ (`arm64`) IPA** — JIT-less C++ interpreter execution, compatible with **TrollStore** and **LiveContainer** without JIT entitlements.
+- **iOS 14.0+ (`arm64`) IPA** — JIT-less C++ interpreter execution, compatible with **TrollStore** and **LiveContainer** without JIT entitlements.
 - **Native Retina HiDPI & Safe Area Support** — Crisp SVG/PNG calculator skins, LCD rendering, and ImGui debugger UI aligned with iOS notch, Dynamic Island, and home indicator insets.
 - **Mobile Touch Controls** — Tap, long-press (sticky keys / context menus), one-finger drag-to-scroll for model lists and debugger windows, and haptic feedback via `UIImpactFeedbackGenerator`.
 - **Files App & Document Picker Integration** — Exposes the app's `Documents` folder in the iOS **Files** app (`On My iPhone/iPad > CasioEmuMsvc`) and supports native import/export via `UIDocumentPickerViewController`.
@@ -43,7 +43,7 @@
 ## Building the `.ipa`
 
 ### GitHub Actions (Recommended)
-Push to the repository or trigger the **Build iOS IPA** workflow (`.github/workflows/build.yml`). It configures CMake with **Ninja** (`arm64`, iOS 16.0+ SDK, `libcurl` Secure Transport), caches `build-ios`, and uploads `Release-iOS16-TrollStore-LiveContainer` (`CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa`).
+Push to the repository or trigger the **Build iOS IPA** workflow (`.github/workflows/build.yml`). It configures CMake with **Ninja** (`arm64`, iOS 14.0+ SDK, `libcurl` Secure Transport), caches `build-ios`, and uploads `Release-iOS16-TrollStore-LiveContainer` (`CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa`).
 
 ### Local macOS Build
 Requires Xcode (iOS SDK), CMake, and Ninja (`ldid` or `codesign` for ad-hoc signing):
