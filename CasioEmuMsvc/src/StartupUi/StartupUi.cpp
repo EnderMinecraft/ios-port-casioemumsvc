@@ -782,7 +782,11 @@ namespace casioemu {
 			std::string checksum;
 			std::string checksum2;
 			std::string sum_good;
+			std::string interface_image_path;
 			bool realhw;
+			bool is_sample_rom = false;
+			bool enable_new_screen = false;
+			bool legacy_ko = false;
 			bool show_sum = true;
 		};
 		std::vector<Model> models;
@@ -874,6 +878,15 @@ namespace casioemu {
 							mod.path = dir;
 							mod.name = mi.model_name;
 							mod.realhw = mi.real_hardware;
+							mod.is_sample_rom = mi.is_sample_rom;
+							mod.enable_new_screen = mi.enable_new_screen;
+							mod.legacy_ko = mi.legacy_ko;
+							if (!mi.interface_path.empty()) {
+								std::filesystem::path ifacePath = dir.path() / mi.interface_path;
+								if (std::filesystem::exists(ifacePath, ec)) {
+									mod.interface_image_path = ifacePath.string();
+								}
+							}
 							mod.type = HardwareStartupFilter(mi.hardware_id);
 							{
 								std::filesystem::path romPath = dir.path() / mi.rom_path;
@@ -2191,8 +2204,12 @@ StartupSelection sui_loop() {
 				e.type = m.type;
 				e.id = m.id;
 				e.checksum = m.checksum;
+				e.interfaceImagePath = m.interface_image_path;
 				e.realhw = m.realhw;
 				e.isRecent = std::find(ui.recently_used.begin(), ui.recently_used.end(), e.path) != ui.recently_used.end();
+				e.isSampleRom = m.is_sample_rom;
+				e.enableNewScreen = m.enable_new_screen;
+				e.legacyKo = m.legacy_ko;
 				out.push_back(std::move(e));
 			}
 			return out;
@@ -2218,16 +2235,78 @@ StartupSelection sui_loop() {
 				try {
 					std::ifstream ifs{f, std::ios::binary};
 					if (!ifs) throw std::runtime_error("Cannot open selected file.");
-					RomPackage rp{};
-					Binary::Read(ifs, rp);
-					std::string filename = f.stem().string();
-					std::string unique_dirname = ui.create_unique_directory(filename);
-					rp.ExtractTo("./models/" + unique_dirname);
-					ui.Reload();
+					auto rp = std::make_shared<RomPackage>();
+					Binary::Read(ifs, *rp);
+					if (rp->IsEncrypted) {
+						auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
+						*promptFn = [&ui, rp, f, promptFn](const std::string& msg) {
+							casioemu::ios::PromptPassword("Encrypted Package", msg, [&ui, rp, f, promptFn](const std::string& pwd) {
+								if (pwd.empty()) return;
+								try {
+									rp->Decrypt(pwd.c_str());
+									std::string unique_dirname = ui.create_unique_directory(f.stem().string());
+									rp->ExtractTo("./models/" + unique_dirname);
+									ui.Reload();
+								} catch (const std::exception&) {
+									(*promptFn)("Incorrect password. Please try again:");
+								}
+							});
+						};
+						(*promptFn)("Enter package password:");
+					} else {
+						std::string unique_dirname = ui.create_unique_directory(f.stem().string());
+						rp->ExtractTo("./models/" + unique_dirname);
+						ui.Reload();
+					}
 				} catch (const std::exception& e) {
 					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
 				}
 			});
+		};
+		bcb.editModel = [&ui](const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, std::string& outError) -> bool {
+			try {
+				casioemu::ModelInfo mi{};
+				if (!casioemu::LoadModelInfoFromFolder(path, mi, nullptr, &outError)) {
+					return false;
+				}
+				mi.model_name = newName;
+				mi.real_hardware = realHw;
+				mi.is_sample_rom = sampleRom;
+				mi.enable_new_screen = newScreen;
+				mi.legacy_ko = legacyKo;
+				casioemu::SaveModelInfoJson(path, mi);
+				if (!ui.loading) ui.Reload();
+				return true;
+			} catch (const std::exception& e) {
+				outError = e.what();
+				return false;
+			}
+		};
+		bcb.exportModel = [](const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError) -> bool {
+			try {
+				RomPackage rp{};
+				rp.Load(path);
+				if (useEncryption) {
+					rp.Encrypt(password.empty() ? "0x0d000721" : password.c_str());
+				}
+				std::filesystem::path srcPath(path);
+				std::string baseName = srcPath.filename().string();
+				if (baseName.empty()) baseName = "model";
+				std::filesystem::create_directories("exports");
+				std::filesystem::path outPath = std::filesystem::path("exports") / (baseName + ".package");
+				std::ofstream ofs(outPath, std::ios::binary);
+				if (!ofs) {
+					outError = "Cannot create export file.";
+					return false;
+				}
+				Binary::Write(ofs, rp);
+				ofs.close();
+				outFilePath = std::filesystem::absolute(outPath).string();
+				return true;
+			} catch (const std::exception& e) {
+				outError = e.what();
+				return false;
+			}
 		};
 		bcb.deleteModel = [&ui](const std::string& path) -> bool {
 			std::error_code ec;

@@ -37,8 +37,12 @@ namespace casioemu::ios {
 		std::string type;
 		std::string id;
 		std::string checksum;
+		std::string interfaceImagePath;
 		bool realhw = false;
 		bool isRecent = false;
+		bool isSampleRom = false;
+		bool enableNewScreen = false;
+		bool legacyKo = false;
 	};
 
 	struct NativeModelBrowserCallbacks {
@@ -47,9 +51,12 @@ namespace casioemu::ios {
 		std::function<void()> reloadModels;
 		std::function<void()> importModel;
 		std::function<bool(const std::string& path)> deleteModel;
+		std::function<bool(const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, std::string& outError)> editModel;
+		std::function<bool(const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError)> exportModel;
 	};
 
 	void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks);
 	void RefreshNativeModelBrowser();
 	void HideNativeModelBrowser();
+	void PromptPassword(const std::string& title, const std::string& message, std::function<void(const std::string& password)> onSubmit);
 }
