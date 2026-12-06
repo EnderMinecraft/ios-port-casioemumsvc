@@ -741,27 +741,13 @@ This program is distributed in the hope that it will be useful,but WITHOUT ANY W
 
 You should have received a copy of the GNU General Public License along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-Privacy Policy
-
-This application uses Sentry (provided by Functional Software, Inc.)
-to collect crash reports and diagnostic information for the purpose of
-improving application stability and reliability.
-
-The information collected may include:
-- Crash logs and stack traces
-- Application version and build information
-- Operating system and device information
-- Time of the crash
-
-We do not intentionally collect personally identifiable information.
-
-For more information about Sentry’s data practices, please refer to:
-https://sentry.io/privacy/
-
 Generative AI Usage
 
 Resources (icon, localization text and etc.) might be AI-generated.
 
 Official repo:
 https://github.com/telecomadm1145/CasioEmuMsvc
+
+Port repo: 
+https://github.com/EnderMinecraft/ios-port-casioemumsvc
 )aaa";
