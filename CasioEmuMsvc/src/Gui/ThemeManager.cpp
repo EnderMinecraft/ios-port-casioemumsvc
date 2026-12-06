@@ -292,7 +292,7 @@ void ThemeManager::UpdateUIScale() {
 	style.GrabRounding = 10.0f;
 	style.ScrollbarRounding = 12.0f;
 
-	const bool iosDark = m_settings.isDarkMode || casioemu::ios::IsSystemDarkMode();
+	const bool iosDark = m_settings.followSystemTheme ? casioemu::ios::IsSystemDarkMode() : m_settings.isDarkMode;
 	ImVec4* cols = style.Colors;
 	if (iosDark) {
 		cols[ImGuiCol_WindowBg]         = ImVec4(0.07f, 0.07f, 0.08f, 0.96f);
@@ -401,6 +401,7 @@ void ThemeManager::SetLightMode() {
 		styled.ScaleAllSizes(m_fontScale);
 		ImGui::GetStyle() = styled;
 	}
+	m_settings.followSystemTheme = false;
 	m_settings.isDarkMode = false;
 	SaveSettings();
 }
@@ -413,6 +414,7 @@ void ThemeManager::SetDarkMode() {
 		styled.ScaleAllSizes(m_fontScale);
 		ImGui::GetStyle() = styled;
 	}
+	m_settings.followSystemTheme = false;
 	m_settings.isDarkMode = true;
 	SaveSettings();
 }

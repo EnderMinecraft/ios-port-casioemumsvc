@@ -187,7 +187,26 @@ std::string GetSystemUIFontPath() {
 	}
 }
 
+
+std::string GetSystemMonoFontPath() {
+	@autoreleasepool {
+		NSArray<NSString*>* candidates = @[
+			@"/System/Library/Fonts/Core/Menlo.ttc",
+			@"/System/Library/Fonts/Menlo.ttc",
+			@"/System/Library/Fonts/Core/Courier.ttc"
+		];
+		NSFileManager* fm = [NSFileManager defaultManager];
+		for (NSString* path in candidates) {
+			if ([fm isReadableFileAtPath:path]) {
+				return std::string([path UTF8String]);
+			}
+		}
+		return "";
+	}
+}
+
 static UIVisualEffectView* g_nativeToolPillContainer = nil;
+static UIVisualEffectView* g_nativeMenuPillContainer = nil;
 static NativeToolMenuCallbacks g_toolCallbacks;
 
 static UIWindow* FindKeyUIWindow() {
@@ -222,6 +241,8 @@ static UIWindow* FindKeyUIWindow() {
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.title = @"Tools";
+	self.tableView.rowHeight = 44.0;
+	self.tableView.estimatedRowHeight = 44.0;
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
 	    initWithBarButtonSystemItem:UIBarButtonSystemItemDone
 	                         target:self
@@ -335,6 +356,7 @@ static UIWindow* FindKeyUIWindow() {
 
 @interface CasioToolPillTarget : NSObject
 - (void)onTapPill:(id)sender;
+- (void)onTapMenu:(id)sender;
 @end
 
 @implementation CasioToolPillTarget
@@ -361,6 +383,11 @@ static UIWindow* FindKeyUIWindow() {
 	}
 	[rootVC presentViewController:nav animated:YES completion:nil];
 }
+- (void)onTapMenu:(id)sender {
+	if (casioemu::ios::g_toolCallbacks.returnToMenu) {
+		casioemu::ios::g_toolCallbacks.returnToMenu();
+	}
+}
 @end
 
 
@@ -376,6 +403,10 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 				[g_nativeToolPillContainer removeFromSuperview];
 				g_nativeToolPillContainer = nil;
 			}
+			if (g_nativeMenuPillContainer) {
+				[g_nativeMenuPillContainer removeFromSuperview];
+				g_nativeMenuPillContainer = nil;
+			}
 			UIWindow* keyWindow = FindKeyUIWindow();
 			if (!keyWindow || !keyWindow.rootViewController || !keyWindow.rootViewController.view)
 				return;
@@ -385,37 +416,48 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 			}
 
 			UIView* hostView = keyWindow.rootViewController.view;
-			UIBlurEffect* blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
-			UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:blur];
-			pill.translatesAutoresizingMaskIntoConstraints = NO;
-			pill.layer.cornerRadius = 17.0;
-			pill.clipsToBounds = YES;
-			pill.layer.borderWidth = 0.5;
-			pill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+			auto makePill = ^(NSString* symbolName, SEL action) -> UIVisualEffectView* {
+				UIBlurEffect* blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+				UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:blur];
+				pill.translatesAutoresizingMaskIntoConstraints = NO;
+				pill.layer.cornerRadius = 18.0;
+				pill.clipsToBounds = YES;
+				pill.layer.borderWidth = 0.5;
+				pill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
 
-			UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
-			btn.translatesAutoresizingMaskIntoConstraints = NO;
-			UIImage* icon = [UIImage systemImageNamed:@"slider.horizontal.3"];
-			[btn setImage:icon forState:UIControlStateNormal];
-			[btn setTitle:@" Tools" forState:UIControlStateNormal];
-			btn.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
-			btn.contentEdgeInsets = UIEdgeInsetsMake(6.0, 12.0, 6.0, 12.0);
-			[btn addTarget:g_toolPillTarget action:@selector(onTapPill:) forControlEvents:UIControlEventTouchUpInside];
+				UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
+				btn.translatesAutoresizingMaskIntoConstraints = NO;
+				UIImageSymbolConfiguration* cfg = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
+				UIImage* icon = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
+				[btn setImage:icon forState:UIControlStateNormal];
+				[btn addTarget:g_toolPillTarget action:action forControlEvents:UIControlEventTouchUpInside];
 
-			[pill.contentView addSubview:btn];
-			[hostView addSubview:pill];
+				[pill.contentView addSubview:btn];
+				[hostView addSubview:pill];
+
+				[NSLayoutConstraint activateConstraints:@[
+					[btn.topAnchor constraintEqualToAnchor:pill.contentView.topAnchor],
+					[btn.bottomAnchor constraintEqualToAnchor:pill.contentView.bottomAnchor],
+					[btn.leadingAnchor constraintEqualToAnchor:pill.contentView.leadingAnchor],
+					[btn.trailingAnchor constraintEqualToAnchor:pill.contentView.trailingAnchor],
+					[pill.widthAnchor constraintEqualToConstant:36.0],
+					[pill.heightAnchor constraintEqualToConstant:36.0]
+				]];
+				return pill;
+			};
+
+			UIVisualEffectView* toolPill = makePill(@"slider.horizontal.3", @selector(onTapPill:));
+			UIVisualEffectView* menuPill = makePill(@"chevron.backward", @selector(onTapMenu:));
 
 			[NSLayoutConstraint activateConstraints:@[
-				[btn.topAnchor constraintEqualToAnchor:pill.contentView.topAnchor],
-				[btn.bottomAnchor constraintEqualToAnchor:pill.contentView.bottomAnchor],
-				[btn.leadingAnchor constraintEqualToAnchor:pill.contentView.leadingAnchor],
-				[btn.trailingAnchor constraintEqualToAnchor:pill.contentView.trailingAnchor],
-				[pill.topAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.topAnchor constant:6.0],
-				[pill.trailingAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.trailingAnchor constant:-12.0],
-				[pill.heightAnchor constraintEqualToConstant:34.0]
+				[toolPill.topAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.topAnchor constant:6.0],
+				[toolPill.trailingAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.trailingAnchor constant:-12.0],
+				[menuPill.topAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.topAnchor constant:6.0],
+				[menuPill.leadingAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.leadingAnchor constant:12.0]
 			]];
 
-			g_nativeToolPillContainer = pill;
+			g_nativeToolPillContainer = toolPill;
+			g_nativeMenuPillContainer = menuPill;
 		});
 	}
 }
@@ -426,6 +468,10 @@ void HideNativeToolPill() {
 			if (g_nativeToolPillContainer) {
 				[g_nativeToolPillContainer removeFromSuperview];
 				g_nativeToolPillContainer = nil;
+			}
+			if (g_nativeMenuPillContainer) {
+				[g_nativeMenuPillContainer removeFromSuperview];
+				g_nativeMenuPillContainer = nil;
 			}
 		});
 	}

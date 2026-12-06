@@ -215,11 +215,16 @@ inline void RebuildFont(float scale = 0.0f) {
 
 	// 1. 加载等宽基础字体 (Monospace Base)
 	// 这是改动最大的地方，确保英文和代码符号绝对等宽
-	std::string mono_font_path = GetMonospaceFontPath();
+	std::string base_mono_path = GetMonospaceFontPath();
+	std::string mono_font_path = base_mono_path;
 #ifdef CASIOEMU_IOS
 	std::string ios_ui_font = casioemu::ios::GetSystemUIFontPath();
 	if (!ios_ui_font.empty()) {
 		mono_font_path = ios_ui_font;
+	}
+	std::string ios_menlo = casioemu::ios::GetSystemMonoFontPath();
+	if (!ios_menlo.empty()) {
+		base_mono_path = ios_menlo;
 	}
 #endif
 #ifdef __ANDROID__
@@ -380,6 +385,18 @@ inline void RebuildFont(float scale = 0.0f) {
 			io.Fonts->AddFontFromFileTTF(cjk_font_path.c_str(), 16 * scale, &merge_config, ranges);
 		}
 	}
+#ifdef CASIOEMU_IOS
+	if (!base_mono_path.empty() && base_mono_path != mono_font_path) {
+		io.Fonts->AddFontFromFileTTF(base_mono_path.c_str(), 15 * scale, &config, io.Fonts->GetGlyphRangesDefault());
+	}
+#endif
 	io.Fonts->Build();
 #endif
+}
+
+inline ImFont* GetMonoFont() {
+	auto& fonts = ImGui::GetIO().Fonts->Fonts;
+	if (fonts.Size > 1) return fonts[1];
+	if (fonts.Size > 0) return fonts[0];
+	return nullptr;
 }

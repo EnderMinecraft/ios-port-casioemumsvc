@@ -46,6 +46,14 @@ public:
 		if (ImGui::Button("Ui.LightMode"_lc)) {
 			tm.SetLightMode();
 		}
+#ifdef CASIOEMU_IOS
+		ImGui::SameLine();
+		bool adaptive = settings.followSystemTheme;
+		if (ImGui::Checkbox("Adaptive (System)", &adaptive)) {
+			settings.followSystemTheme = adaptive;
+			tm.SaveSettings();
+		}
+#endif
 
 #ifndef CASIOEMU_MOBILE
 		ImGui::SameLine();
