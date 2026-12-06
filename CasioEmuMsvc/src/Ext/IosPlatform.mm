@@ -207,6 +207,8 @@ static UIWindow* FindKeyUIWindow() {
 	return nil;
 }
 
+} // namespace casioemu::ios
+
 @interface CasioToolSheetViewController : UITableViewController
 @end
 
@@ -242,7 +244,7 @@ static UIWindow* FindKeyUIWindow() {
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0) return 4;
-	if (section == 1) return static_cast<NSInteger>(g_toolCallbacks.toolNames.size());
+	if (section == 1) return static_cast<NSInteger>(casioemu::ios::g_toolCallbacks.toolNames.size());
 	return 2;
 }
 
@@ -259,11 +261,11 @@ static UIWindow* FindKeyUIWindow() {
 
 	if (indexPath.section == 0) {
 		if (indexPath.row == 0) {
-			bool paused = g_toolCallbacks.isPaused ? g_toolCallbacks.isPaused() : false;
+			bool paused = casioemu::ios::g_toolCallbacks.isPaused ? casioemu::ios::g_toolCallbacks.isPaused() : false;
 			cell.textLabel.text = paused ? @"Resume Emulation" : @"Pause Emulation";
 			cell.imageView.image = [UIImage systemImageNamed:(paused ? @"play.fill" : @"pause.fill")];
 		} else if (indexPath.row == 1) {
-			int spd = g_toolCallbacks.getSpeedMode ? g_toolCallbacks.getSpeedMode() : 0;
+			int spd = casioemu::ios::g_toolCallbacks.getSpeedMode ? casioemu::ios::g_toolCallbacks.getSpeedMode() : 0;
 			cell.textLabel.text = (spd == 2) ? @"Speed: 4x" : ((spd == 1) ? @"Speed: 2x" : @"Speed: 1x");
 			cell.imageView.image = [UIImage systemImageNamed:@"hare.fill"];
 		} else if (indexPath.row == 2) {
@@ -275,9 +277,9 @@ static UIWindow* FindKeyUIWindow() {
 		}
 	} else if (indexPath.section == 1) {
 		int idx = static_cast<int>(indexPath.row);
-		if (idx >= 0 && idx < static_cast<int>(g_toolCallbacks.toolNames.size())) {
-			cell.textLabel.text = [NSString stringWithUTF8String:g_toolCallbacks.toolNames[idx].c_str()] ?: @"Tool";
-			bool isOpen = g_toolCallbacks.isToolOpen ? g_toolCallbacks.isToolOpen(idx) : false;
+		if (idx >= 0 && idx < static_cast<int>(casioemu::ios::g_toolCallbacks.toolNames.size())) {
+			cell.textLabel.text = [NSString stringWithUTF8String:casioemu::ios::g_toolCallbacks.toolNames[idx].c_str()] ?: @"Tool";
+			bool isOpen = casioemu::ios::g_toolCallbacks.isToolOpen ? casioemu::ios::g_toolCallbacks.isToolOpen(idx) : false;
 			cell.accessoryType = isOpen ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 		}
 	} else {
@@ -297,33 +299,33 @@ static UIWindow* FindKeyUIWindow() {
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	if (indexPath.section == 0) {
-		if (indexPath.row == 0 && g_toolCallbacks.togglePause) {
-			g_toolCallbacks.togglePause();
+		if (indexPath.row == 0 && casioemu::ios::g_toolCallbacks.togglePause) {
+			casioemu::ios::g_toolCallbacks.togglePause();
 			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
-		} else if (indexPath.row == 1 && g_toolCallbacks.cycleSpeedMode) {
-			g_toolCallbacks.cycleSpeedMode();
+		} else if (indexPath.row == 1 && casioemu::ios::g_toolCallbacks.cycleSpeedMode) {
+			casioemu::ios::g_toolCallbacks.cycleSpeedMode();
 			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
-		} else if (indexPath.row == 2 && g_toolCallbacks.resetEmulator) {
-			g_toolCallbacks.resetEmulator();
+		} else if (indexPath.row == 2 && casioemu::ios::g_toolCallbacks.resetEmulator) {
+			casioemu::ios::g_toolCallbacks.resetEmulator();
 			[self dismissViewControllerAnimated:YES completion:nil];
-		} else if (indexPath.row == 3 && g_toolCallbacks.takeScreenshot) {
+		} else if (indexPath.row == 3 && casioemu::ios::g_toolCallbacks.takeScreenshot) {
 			[self dismissViewControllerAnimated:YES completion:^{
-				g_toolCallbacks.takeScreenshot();
+				casioemu::ios::g_toolCallbacks.takeScreenshot();
 			}];
 		}
 	} else if (indexPath.section == 1) {
 		int idx = static_cast<int>(indexPath.row);
-		if (g_toolCallbacks.toggleTool) {
-			g_toolCallbacks.toggleTool(idx);
+		if (casioemu::ios::g_toolCallbacks.toggleTool) {
+			casioemu::ios::g_toolCallbacks.toggleTool(idx);
 		}
 		[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 	} else {
-		if (indexPath.row == 0 && g_toolCallbacks.closeAllTools) {
-			g_toolCallbacks.closeAllTools();
+		if (indexPath.row == 0 && casioemu::ios::g_toolCallbacks.closeAllTools) {
+			casioemu::ios::g_toolCallbacks.closeAllTools();
 			[tableView reloadData];
-		} else if (indexPath.row == 1 && g_toolCallbacks.returnToMenu) {
+		} else if (indexPath.row == 1 && casioemu::ios::g_toolCallbacks.returnToMenu) {
 			[self dismissViewControllerAnimated:YES completion:^{
-				g_toolCallbacks.returnToMenu();
+				casioemu::ios::g_toolCallbacks.returnToMenu();
 			}];
 		}
 	}
@@ -337,7 +339,7 @@ static UIWindow* FindKeyUIWindow() {
 
 @implementation CasioToolPillTarget
 - (void)onTapPill:(id)sender {
-	UIWindow* keyWindow = FindKeyUIWindow();
+	UIWindow* keyWindow = casioemu::ios::FindKeyUIWindow();
 	if (!keyWindow || !keyWindow.rootViewController)
 		return;
 	UIViewController* rootVC = keyWindow.rootViewController;
@@ -360,6 +362,9 @@ static UIWindow* FindKeyUIWindow() {
 	[rootVC presentViewController:nav animated:YES completion:nil];
 }
 @end
+
+
+namespace casioemu::ios {
 
 static CasioToolPillTarget* g_toolPillTarget = nil;
 
