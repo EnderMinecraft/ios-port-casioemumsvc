@@ -3,6 +3,7 @@
 #include "Chipset/Chipset.hpp"
 #include "Logger.hpp"
 #include "ModelConfig.h"
+#include "json.hpp"
 #include "ModelInfo.h"
 #include "RendererBackend.h"
 #include "Gui/Ui.hpp"
@@ -232,11 +233,29 @@ namespace casioemu {
 		if (hardware_id == HW_TI_MULTI_VIEW) cycles_per_second = 1000000; // Microsecond scheduling, as in the reference JS.
 		timer_interval = GetTimerInterval(hardware_id);
 
-		if (auto it = ModelDefinition.extra.find("clock_override_hz"); it != ModelDefinition.extra.end() && !it->second.empty()) {
+		{
+			std::string clockOverrideStr;
 			try {
-				unsigned long long ov = std::stoull(it->second);
-				if (ov > 0) cycles_per_second = static_cast<unsigned int>(ov);
+				std::ifstream cifs("model_clock_overrides.json");
+				if (cifs) {
+					nlohmann::json cj = nlohmann::json::parse(cifs);
+					const std::string folderKey = std::filesystem::path(model_path).filename().string();
+					if (cj.is_object() && cj.contains(folderKey) && cj[folderKey].is_string()) {
+						clockOverrideStr = cj[folderKey].get<std::string>();
+					}
+				}
 			} catch (...) {}
+			if (clockOverrideStr.empty()) {
+				if (auto it = ModelDefinition.extra.find("clock_override_hz"); it != ModelDefinition.extra.end()) {
+					clockOverrideStr = it->second;
+				}
+			}
+			if (!clockOverrideStr.empty()) {
+				try {
+					unsigned long long ov = std::stoull(clockOverrideStr);
+					if (ov > 0) cycles_per_second = static_cast<unsigned int>(ov);
+				} catch (...) {}
+			}
 		}
 		cycles.Setup(cycles_per_second, timer_interval);
 		chipset.Setup();
@@ -407,11 +426,29 @@ namespace casioemu {
 		if (hardware_id == HW_TI_MULTI_VIEW) cycles_per_second = 1000000; // Microsecond scheduling, as in the reference JS.
 		timer_interval = GetTimerInterval(hardware_id);
 
-		if (auto it = ModelDefinition.extra.find("clock_override_hz"); it != ModelDefinition.extra.end() && !it->second.empty()) {
+		{
+			std::string clockOverrideStr;
 			try {
-				unsigned long long ov = std::stoull(it->second);
-				if (ov > 0) cycles_per_second = static_cast<unsigned int>(ov);
+				std::ifstream cifs("model_clock_overrides.json");
+				if (cifs) {
+					nlohmann::json cj = nlohmann::json::parse(cifs);
+					const std::string folderKey = std::filesystem::path(model_path).filename().string();
+					if (cj.is_object() && cj.contains(folderKey) && cj[folderKey].is_string()) {
+						clockOverrideStr = cj[folderKey].get<std::string>();
+					}
+				}
 			} catch (...) {}
+			if (clockOverrideStr.empty()) {
+				if (auto it = ModelDefinition.extra.find("clock_override_hz"); it != ModelDefinition.extra.end()) {
+					clockOverrideStr = it->second;
+				}
+			}
+			if (!clockOverrideStr.empty()) {
+				try {
+					unsigned long long ov = std::stoull(clockOverrideStr);
+					if (ov > 0) cycles_per_second = static_cast<unsigned int>(ov);
+				} catch (...) {}
+			}
 		}
 		cycles.Setup(cycles_per_second, timer_interval);
 		chipset.Setup();

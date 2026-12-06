@@ -241,11 +241,15 @@ static void RenderDebuggerGuiWindows() {
 	//	}
 	// #endif
 
+#ifdef SINGLE_WINDOW
 #ifdef CASIOEMU_IOS
-	// Native UIKit pull-down pill handles emulation controls on iOS; hide ImGui Overlay bar.
-	top_bar_size = 0;
-	g_overlay_pill_rect = ImRect();
-#elif defined(SINGLE_WINDOW)
+	if (!ThemeManager::Instance().Settings().useClassicUi) {
+		// Native UIKit pull-down pill handles emulation controls on iOS; hide ImGui Overlay bar.
+		top_bar_size = 0;
+		g_overlay_pill_rect = ImRect();
+	} else
+#endif
+	{
 	auto& tm = ThemeManager::Instance();
 	float safeLeft = tm.padding * 1.5f;
 	float safeTop = tm.padding * 1.5f;
@@ -426,6 +430,7 @@ static void RenderDebuggerGuiWindows() {
 
 		top_bar_size = static_cast<int>(ImGui::GetWindowPos().y + ImGui::GetWindowSize().y);
 		ImGui::End();
+	}
 	}
 #endif
 }
@@ -640,7 +645,9 @@ CodeViewer* test_gui(bool* guiCreated, SDL_Window* wnd, SDL_Renderer* rnd) {
 		cb.takeScreenshot = []() {
 			if (m_emu) m_emu->screenshot_requested.store(true);
 		};
-		casioemu::ios::ShowNativeToolPill(cb);
+		if (!ThemeManager::Instance().Settings().useClassicUi) {
+			casioemu::ios::ShowNativeToolPill(cb);
+		}
 	}
 #endif
 	return cv;

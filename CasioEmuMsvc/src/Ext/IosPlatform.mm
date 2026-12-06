@@ -229,6 +229,7 @@ static UIVisualEffectView* g_nativeMenuPillContainer = nil;
 static NativeToolMenuCallbacks g_toolCallbacks;
 static casioemu::ios::NativeModelBrowserCallbacks g_browserCallbacks;
 static UINavigationController* g_browserNavController = nil;
+static UINavigationController* g_onlineNavController = nil;
 
 static UIWindow* g_transitionOverlayWindow = nil;
 static BOOL g_transitionSlideLeft = YES;
@@ -521,7 +522,7 @@ static NSString* LocalizedSheetString(
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0) return 3;
-	if (section == 1) return 1;
+	if (section == 1) return 2;
 	return static_cast<NSInteger>(_languages.count);
 }
 
@@ -549,11 +550,19 @@ static NSString* LocalizedSheetString(
 			cell.accessoryType = (!settings.followSystemTheme && settings.isDarkMode) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 		}
 	} else if (indexPath.section == 1) {
-		cell.textLabel.text = LocalizedSheetString(nullptr, "Haptic Feedback", "Phản hồi xúc giác", "触觉反馈", "触覚フィードバック", "햅틱 피드백", "Тактильный отклик", "Retour haptique", "Haptisches Feedback", "Respuesta háptica");
-		UISwitch* sw = [[UISwitch alloc] init];
-		sw.on = !setting_DisableVibration;
-		[sw addTarget:self action:@selector(onToggleVibration:) forControlEvents:UIControlEventValueChanged];
-		cell.accessoryView = sw;
+		if (indexPath.row == 0) {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Haptic Feedback", "Phản hồi xúc giác", "触觉反馈", "触覚フィードバック", "햅틱 피드백", "Тактильный отклик", "Retour haptique", "Haptisches Feedback", "Respuesta háptica");
+			UISwitch* sw = [[UISwitch alloc] init];
+			sw.on = !setting_DisableVibration;
+			[sw addTarget:self action:@selector(onToggleVibration:) forControlEvents:UIControlEventValueChanged];
+			cell.accessoryView = sw;
+		} else {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Use Classic ImGui UI", "Dùng giao diện ImGui cũ", "使用经典 ImGui 界面", "従来の ImGui UI を使用", "클래식 ImGui UI 사용", "Классический ImGui UI", "Interface ImGui classique", "Klassische ImGui-Oberfläche", "Usar interfaz ImGui clásica");
+			UISwitch* sw = [[UISwitch alloc] init];
+			sw.on = settings.useClassicUi;
+			[sw addTarget:self action:@selector(onToggleClassicUi:) forControlEvents:UIControlEventValueChanged];
+			cell.accessoryView = sw;
+		}
 	} else {
 		NSArray<NSString*>* item = _languages[indexPath.row];
 		cell.textLabel.text = item[1];
@@ -566,6 +575,17 @@ static NSString* LocalizedSheetString(
 
 - (void)onToggleVibration:(UISwitch*)sender {
 	setting_DisableVibration = !sender.isOn;
+}
+
+- (void)onToggleClassicUi:(UISwitch*)sender {
+	auto& tm = ThemeManager::Instance();
+	tm.Settings().useClassicUi = sender.isOn;
+	tm.SaveSettings();
+	if (sender.isOn) {
+		[self dismissViewControllerAnimated:YES completion:^{
+			casioemu::ios::HideNativeModelBrowser(false);
+		}];
+	}
 }
 
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
@@ -961,6 +981,212 @@ static NSString* LocalizedSheetString(
 
 @end
 
+
+@interface CasioOnlineModelsViewController : UITableViewController <UISearchResultsUpdating>
+- (void)reloadOnlineState;
+@end
+
+@implementation CasioOnlineModelsViewController {
+	casioemu::ios::NativeOnlineState _state;
+	std::vector<casioemu::ios::NativeOnlineModel> _filtered;
+	UISearchController* _searchController;
+	UITextField* _apiField;
+}
+
+- (instancetype)init {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = LocalizedSheetString(nullptr, "Online Models", "Máy tính trực tuyến", "在线机型", "オンラインモデル", "온라인 모델", "Онлайн-модели", "Modèles en ligne", "Online-Modelle", "Modelos en línea");
+	self.tableView.rowHeight = UITableViewAutomaticDimension;
+	self.tableView.estimatedRowHeight = 52.0;
+
+	_searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
+	_searchController.searchResultsUpdater = self;
+	_searchController.obscuresBackgroundDuringPresentation = NO;
+	self.navigationItem.searchController = _searchController;
+	self.definesPresentationContext = YES;
+
+	_apiField = [[UITextField alloc] init];
+	_apiField.translatesAutoresizingMaskIntoConstraints = NO;
+	_apiField.placeholder = @"https://...";
+	_apiField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	_apiField.autocorrectionType = UITextAutocorrectionTypeNo;
+	_apiField.keyboardType = UIKeyboardTypeURL;
+	_apiField.clearButtonMode = UITextFieldViewModeWhileEditing;
+
+	UIRefreshControl* rc = [[UIRefreshControl alloc] init];
+	[rc addTarget:self action:@selector(onRefresh:) forControlEvents:UIControlEventValueChanged];
+	self.refreshControl = rc;
+
+	NSString* doneTitle = LocalizedSheetString(nullptr, "Done", "Xong", "完成", "完了", "완료", "Готово", "Terminé", "Fertig", "Listo");
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:doneTitle style:UIBarButtonItemStyleDone target:self action:@selector(onDone)];
+
+	[self reloadOnlineState];
+}
+
+- (void)onDone {
+	[self dismissViewControllerAnimated:YES completion:^{
+		casioemu::ios::g_onlineNavController = nil;
+	}];
+}
+
+- (void)onRefresh:(UIRefreshControl*)sender {
+	[self.view endEditing:YES];
+	std::string api = _apiField.text ? std::string([_apiField.text UTF8String]) : "";
+	if (casioemu::ios::g_browserCallbacks.onlineRefresh) {
+		casioemu::ios::g_browserCallbacks.onlineRefresh(api);
+	}
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		[sender endRefreshing];
+	});
+}
+
+- (void)reloadOnlineState {
+	if (casioemu::ios::g_browserCallbacks.getOnlineState) {
+		_state = casioemu::ios::g_browserCallbacks.getOnlineState();
+	}
+	if (_apiField && (!_apiField.isFirstResponder) && !_state.apiUrl.empty()) {
+		_apiField.text = [NSString stringWithUTF8String:_state.apiUrl.c_str()] ?: @"";
+	}
+	[self applyFilter];
+}
+
+- (void)applyFilter {
+	_filtered.clear();
+	NSString* q = [_searchController.searchBar.text lowercaseString] ?: @"";
+	for (const auto& m : _state.models) {
+		if (q.length > 0) {
+			NSString* hay = [[NSString stringWithFormat:@"%s %s %s", m.name.c_str(), m.id.c_str(), m.modelType.c_str()] lowercaseString];
+			if (![hay containsString:q]) continue;
+		}
+		_filtered.push_back(m);
+	}
+	[self.tableView reloadData];
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController*)searchController {
+	[self applyFilter];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView { return 2; }
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+	if (section == 0)
+		return LocalizedSheetString(nullptr, "Server & Account", "Máy chủ & Tài khoản", "服务器与账号", "サーバーとアカウント", "서버 및 계정", "Сервер и аккаунт", "Serveur et compte", "Server & Konto", "Servidor y cuenta");
+	return LocalizedSheetString(nullptr, "Available Models", "Máy tính khả dụng", "可用机型", "利用可能なモデル", "사용 가능한 모델", "Доступные модели", "Modèles disponibles", "Verfügbare Modelle", "Modelos disponibles");
+}
+
+- (NSString*)tableView:(UITableView*)tableView titleForFooterInSection:(NSInteger)section {
+	if (section == 0 && !_state.status.empty()) {
+		return [NSString stringWithUTF8String:_state.status.c_str()];
+	}
+	return nil;
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	if (section == 0) return _state.signedIn ? 3 : 2;
+	return _filtered.empty() ? 1 : static_cast<NSInteger>(_filtered.size());
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	if (indexPath.section == 0) {
+		UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+		if (indexPath.row == 0) {
+			cell.selectionStyle = UITableViewCellSelectionStyleNone;
+			[_apiField removeFromSuperview];
+			[cell.contentView addSubview:_apiField];
+			[NSLayoutConstraint activateConstraints:@[
+				[_apiField.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+				[_apiField.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+				[_apiField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
+				[_apiField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0]
+			]];
+		} else if (indexPath.row == 1) {
+			if (_state.signedIn) {
+				cell.textLabel.text = LocalizedSheetString(nullptr, "Refresh Models", "Tải lại danh sách", "刷新机型列表", "モデル一覧を更新", "모델 목록 새로고침", "Обновить список", "Actualiser", "Aktualisieren", "Actualizar");
+				cell.textLabel.textColor = [UIColor systemBlueColor];
+				cell.imageView.image = [UIImage systemImageNamed:@"arrow.clockwise"];
+			} else {
+				cell.textLabel.text = _state.authorizing
+				    ? LocalizedSheetString(nullptr, "Waiting for Browser Sign-In...", "Đang chờ đăng nhập...", "等待浏览器登录...", "ブラウザ認証待機中...", "브라우저 로그인 대기 중...", "Ожидание входа...", "En attente de connexion...", "Warte auf Anmeldung...", "Esperando inicio de sesión...")
+				    : LocalizedSheetString(nullptr, "Sign In", "Đăng nhập", "登录", "サインイン", "로그인", "Войти", "Se connecter", "Anmelden", "Iniciar sesión");
+				cell.textLabel.textColor = [UIColor systemBlueColor];
+				cell.imageView.image = [UIImage systemImageNamed:@"person.crop.circle.badge.checkmark"];
+			}
+			if (_state.busy) {
+				UIActivityIndicatorView* act = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+				[act startAnimating];
+				cell.accessoryView = act;
+			}
+		} else {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Sign Out", "Đăng xuất", "退出登录", "サインアウト", "로그아웃", "Выйти", "Se déconnecter", "Abmelden", "Cerrar sesión");
+			cell.textLabel.textColor = [UIColor systemRedColor];
+			cell.imageView.image = [UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"];
+			cell.imageView.tintColor = [UIColor systemRedColor];
+		}
+		return cell;
+	}
+
+	if (_filtered.empty()) {
+		UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+		cell.textLabel.textColor = [UIColor secondaryLabelColor];
+		cell.textLabel.text = _state.signedIn
+		    ? LocalizedSheetString(nullptr, "No online models loaded.", "Không có máy tính nào.", "未加载到在线机型。", "オンラインモデルがありません。", "온라인 모델이 없습니다.", "Нет доступных моделей.", "Aucun modèle.", "Keine Online-Modelle.", "No hay modelos.")
+		    : LocalizedSheetString(nullptr, "Sign in to browse online models.", "Đăng nhập để xem máy tính trực tuyến.", "请先登录以浏览在线机型。", "サインインしてオンラインモデルを表示します。", "온라인 모델을 보려면 로그인하세요.", "Войдите, чтобы увидеть модели.", "Connectez-vous pour voir les modèles.", "Anmelden, um Modelle zu sehen.", "Inicia sesión para ver los modelos.");
+		return cell;
+	}
+
+	static NSString* cellId = @"CasioOnlineModelCell";
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:cellId];
+	if (!cell) {
+		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cellId];
+	}
+	const auto& m = _filtered[indexPath.row];
+	cell.textLabel.text = [NSString stringWithUTF8String:m.name.c_str()] ?: @"Model";
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"%s • %s • %@", m.id.c_str(), m.modelType.c_str(), m.realHardware ? @"Real HW" : @"Emu"];
+	cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+	cell.imageView.image = [UIImage systemImageNamed:@"icloud.and.arrow.down"];
+	cell.imageView.tintColor = [UIColor systemBlueColor];
+	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	[self.view endEditing:YES];
+	std::string api = _apiField.text ? std::string([_apiField.text UTF8String]) : "";
+	if (indexPath.section == 0) {
+		if (indexPath.row == 1) {
+			if (_state.signedIn) {
+				if (casioemu::ios::g_browserCallbacks.onlineRefresh) {
+					casioemu::ios::g_browserCallbacks.onlineRefresh(api);
+				}
+			} else if (!_state.busy) {
+				if (casioemu::ios::g_browserCallbacks.onlineLogin) {
+					casioemu::ios::g_browserCallbacks.onlineLogin(api);
+				}
+			}
+		} else if (indexPath.row == 2 && _state.signedIn) {
+			if (casioemu::ios::g_browserCallbacks.onlineLogout) {
+				casioemu::ios::g_browserCallbacks.onlineLogout();
+			}
+		}
+		return;
+	}
+	if (_filtered.empty() || _state.busy) return;
+	const std::string modelId = _filtered[indexPath.row].id;
+	if (casioemu::ios::g_browserCallbacks.onlineDownload) {
+		casioemu::ios::g_browserCallbacks.onlineDownload(modelId);
+	}
+}
+
+@end
+
 @interface CasioModelBrowserViewController : UITableViewController <UISearchResultsUpdating>
 - (void)reloadModelList;
 @end
@@ -1106,9 +1332,16 @@ static NSString* LocalizedSheetString(
 }
 
 - (void)onTapOnline {
-	if (casioemu::ios::g_browserCallbacks.openOnlineMode) {
-		casioemu::ios::g_browserCallbacks.openOnlineMode();
+	CasioOnlineModelsViewController* ovc = [[CasioOnlineModelsViewController alloc] init];
+	UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:ovc];
+	if (@available(iOS 15.0, *)) {
+		if (nav.sheetPresentationController) {
+			nav.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent largeDetent]];
+			nav.sheetPresentationController.prefersGrabberVisible = YES;
+		}
 	}
+	casioemu::ios::g_onlineNavController = nav;
+	[self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)onTapImport {
@@ -1532,6 +1765,18 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 	}
 }
 
+void RefreshNativeOnlineModels() {
+	@autoreleasepool {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!g_onlineNavController) return;
+			UIViewController* top = g_onlineNavController.viewControllers.firstObject;
+			if ([top isKindOfClass:[CasioOnlineModelsViewController class]]) {
+				[(CasioOnlineModelsViewController*)top reloadOnlineState];
+			}
+		});
+	}
+}
+
 void RefreshNativeModelBrowser() {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
@@ -1580,6 +1825,7 @@ void HideNativeModelBrowser(bool withSlideTransition) {
 			if (withSlideTransition) {
 				BeginScreenTransitionOverlay(YES);
 			}
+			g_onlineNavController = nil;
 			if (g_browserNavController) {
 				[g_browserNavController dismissViewControllerAnimated:!withSlideTransition completion:nil];
 				g_browserNavController = nil;

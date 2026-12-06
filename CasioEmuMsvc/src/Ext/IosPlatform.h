@@ -30,6 +30,22 @@ namespace casioemu::ios {
 	void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks);
 	void HideNativeToolPill();
 
+	struct NativeOnlineModel {
+		std::string id;
+		std::string name;
+		std::string modelType;
+		bool realHardware = false;
+	};
+
+	struct NativeOnlineState {
+		bool signedIn = false;
+		bool busy = false;
+		bool authorizing = false;
+		std::string apiUrl;
+		std::string status;
+		std::vector<NativeOnlineModel> models;
+	};
+
 	struct NativeModelEntry {
 		std::string path;
 		std::string name;
@@ -52,13 +68,18 @@ namespace casioemu::ios {
 		std::function<void()> reloadModels;
 		std::function<void()> importModel;
 		std::function<bool(const std::string& path)> deleteModel;
-		std::function<void()> openOnlineMode;
+		std::function<NativeOnlineState()> getOnlineState;
+		std::function<void(const std::string& apiUrl)> onlineLogin;
+		std::function<void()> onlineLogout;
+		std::function<void(const std::string& apiUrl)> onlineRefresh;
+		std::function<void(const std::string& modelId)> onlineDownload;
 		std::function<bool(const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, const std::string& clockOverrideHz, std::string& outError)> editModel;
 		std::function<bool(const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError)> exportModel;
 	};
 
 	void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks);
 	void RefreshNativeModelBrowser();
+	void RefreshNativeOnlineModels();
 	void HideNativeModelBrowser(bool withSlideTransition = false);
 	void PromptPassword(const std::string& title, const std::string& message, std::function<void(const std::string& password)> onSubmit);
 }

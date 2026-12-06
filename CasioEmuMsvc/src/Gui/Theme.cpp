@@ -87,6 +87,20 @@ public:
 			if (ImGui::Checkbox(hapticLabel, &hapticEnabled)) {
 				setting_DisableVibration = !hapticEnabled;
 			}
+			bool classicUi = settings.useClassicUi;
+			const char* classicLabel = "Use Classic ImGui UI";
+			if (lang.rfind("vi", 0) == 0) classicLabel = "Dùng giao diện ImGui cũ";
+			else if (lang.rfind("zh", 0) == 0) classicLabel = "使用经典 ImGui 界面";
+			else if (lang.rfind("ja", 0) == 0) classicLabel = "従来の ImGui UI を使用";
+			else if (lang.rfind("ko", 0) == 0) classicLabel = "클래식 ImGui UI 사용";
+			else if (lang.rfind("ru", 0) == 0) classicLabel = "Классический ImGui UI";
+			else if (lang.rfind("fr", 0) == 0) classicLabel = "Interface ImGui classique";
+			else if (lang.rfind("de", 0) == 0) classicLabel = "Klassische ImGui-Oberfläche";
+			else if (lang.rfind("es", 0) == 0) classicLabel = "Usar interfaz ImGui clásica";
+			if (ImGui::Checkbox(classicLabel, &classicUi)) {
+				settings.useClassicUi = classicUi;
+				tm.SaveSettings();
+			}
 		}
 #elif defined(CASIOEMU_MOBILE)
 		ImGui::Checkbox("Ui.DisableVibration"_lc, &setting_DisableVibration);
