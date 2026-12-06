@@ -46,6 +46,14 @@ public:
 		if (ImGui::Button("Ui.LightMode"_lc)) {
 			tm.SetLightMode();
 		}
+#ifdef CASIOEMU_IOS
+		ImGui::SameLine();
+		bool adaptive = settings.followSystemTheme;
+		if (ImGui::Checkbox("Adaptive (System)", &adaptive)) {
+			settings.followSystemTheme = adaptive;
+			tm.SaveSettings();
+		}
+#endif
 
 #ifndef CASIOEMU_MOBILE
 		ImGui::SameLine();
@@ -63,7 +71,24 @@ public:
 			ImGui::EndTooltip();
 		}
 #endif
-#ifdef CASIOEMU_MOBILE
+#ifdef CASIOEMU_IOS
+		{
+			bool hapticEnabled = !setting_DisableVibration;
+			const char* hapticLabel = "Haptic Feedback";
+			const std::string lang = g_local.GetCurrentLanguage();
+			if (lang.rfind("vi", 0) == 0) hapticLabel = "Phản hồi xúc giác";
+			else if (lang.rfind("zh", 0) == 0) hapticLabel = "触觉反馈";
+			else if (lang.rfind("ja", 0) == 0) hapticLabel = "触覚フィードバック";
+			else if (lang.rfind("ko", 0) == 0) hapticLabel = "햅틱 피드백";
+			else if (lang.rfind("ru", 0) == 0) hapticLabel = "Тактильный отклик";
+			else if (lang.rfind("fr", 0) == 0) hapticLabel = "Retour haptique";
+			else if (lang.rfind("de", 0) == 0) hapticLabel = "Haptisches Feedback";
+			else if (lang.rfind("es", 0) == 0) hapticLabel = "Respuesta háptica";
+			if (ImGui::Checkbox(hapticLabel, &hapticEnabled)) {
+				setting_DisableVibration = !hapticEnabled;
+			}
+		}
+#elif defined(CASIOEMU_MOBILE)
 		ImGui::Checkbox("Ui.DisableVibration"_lc, &setting_DisableVibration);
 #endif
 
