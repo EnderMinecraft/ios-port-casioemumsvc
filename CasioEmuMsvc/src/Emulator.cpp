@@ -5,6 +5,7 @@
 #include "ModelConfig.h"
 #include "ModelInfo.h"
 #include "RendererBackend.h"
+#include "Gui/Ui.hpp"
 #ifdef CASIOEMU_IOS
 #include "Ext/IosPlatform.h"
 #endif
@@ -673,8 +674,13 @@ namespace casioemu {
 
 	void Emulator::TimerCallback() {
 		const std::lock_guard execution_lock(access_mx);
+		if (reset_requested.exchange(false, std::memory_order_relaxed)) {
+			chipset.Reset();
+		}
+		const int spd = speed_mode.load(std::memory_order_relaxed);
+		const Uint64 speed_mult = (spd == 2) ? 4 : ((spd == 1) ? 2 : 1);
 		if (hardware_id == HW_TI_MULTI_VIEW) {
-			const auto elapsed = cycles.GetDelta();
+			const auto elapsed = cycles.GetDelta() * speed_mult;
 			if (Paused) { frame_cycle_remainder.store(0); return; }
 			const auto total = frame_cycle_remainder.load() + elapsed;
 			frame_cycle_remainder.store(total % 1000);
@@ -685,7 +691,7 @@ namespace casioemu {
 		// std::lock_guard<decltype(access_mx)> access_lock(access_mx);
 		if (IsEpsFamily(hardware_id)) {
 			constexpr Uint64 cycles_per_eps_frame = 4000;
-			const auto cycles_to_emulate = cycles.GetDelta();
+			const auto cycles_to_emulate = cycles.GetDelta() * speed_mult;
 			if (Paused) {
 				frame_cycle_remainder.store(0, std::memory_order_relaxed);
 				eps_timer1_cycle_remainder.store(0, std::memory_order_relaxed);
@@ -721,7 +727,7 @@ namespace casioemu {
 			return;
 		}
 
-		Uint64 cycles_to_emulate = cycles.GetDelta();
+		Uint64 cycles_to_emulate = cycles.GetDelta() * speed_mult;
 		for (Uint64 ix = 0; ix != cycles_to_emulate; ++ix)
 			if (!Paused)
 				Tick();
@@ -749,7 +755,8 @@ namespace casioemu {
 		{
 			float safe_top = 0.0f, safe_bottom = 0.0f, safe_left = 0.0f, safe_right = 0.0f;
 			casioemu::ios::GetSafeAreaInsets(safe_top, safe_bottom, safe_left, safe_right);
-			const int top_reserve = static_cast<int>(std::ceil(safe_top)) + 48;
+			const int safe_top_px = static_cast<int>(std::ceil(safe_top));
+			const int top_reserve = (top_bar_size > 0) ? std::max(safe_top_px, top_bar_size + 4) : safe_top_px;
 			const int bottom_reserve = static_cast<int>(std::ceil(safe_bottom));
 			const int left_reserve = static_cast<int>(std::ceil(safe_left));
 			const int right_reserve = static_cast<int>(std::ceil(safe_right));

@@ -1,6 +1,9 @@
 #include "ScreenOutput.hpp"
 #include "ScreenRenderSupport.hpp"
 #include "Emulator.hpp"
+#ifdef CASIOEMU_IOS
+#include "Ext/IosPlatform.h"
+#endif
 #include "Ext/Random.hpp"
 #include "Gui/PopUpDisplay.h"
 #include "ModelInfo.h"
@@ -188,6 +191,7 @@ namespace casioemu {
 		}
 		else {
 			SDL_Log("Screenshot saved to %s", outPath.string().c_str());
+			casioemu::ios::ShareFile(outPath.string());
 		}
 #else
 		if (IMG_SavePNG(screenSurface, filename.c_str()) != 0) {

@@ -683,16 +683,11 @@ namespace casioemu {
 	void Keyboard::UIEvent(SDL_Event& event) {
 		switch (event.type) {
 		case SDL_FINGERDOWN: {
-			// SDL_Log("Finger down: ID %lld at %f, %f", event.tfinger.fingerId, event.tfinger.x, event.tfinger.y);
-			int window_w, window_h;
-			SDL_GetWindowSize(emulator.window, &window_w, &window_h);
-			PressAt(event.tfinger.x * window_w, event.tfinger.y * window_h, false, event.tfinger.fingerId);
+			// Emulator::UIEvent already converted tfinger.x/y into interface_background.dest coordinates.
+			PressAt(static_cast<int>(event.tfinger.x), static_cast<int>(event.tfinger.y), false, event.tfinger.fingerId);
 		} break;
 		case SDL_FINGERUP: {
-			// SDL_Log("Finger up: ID %lld at %f, %f", event.tfinger.fingerId, event.tfinger.x, event.tfinger.y);
-			int window_w, window_h;
-			SDL_GetWindowSize(emulator.window, &window_w, &window_h);
-			ReleaseAt(event.tfinger.x * window_w, event.tfinger.y * window_h, event.tfinger.fingerId);
+			ReleaseAt(static_cast<int>(event.tfinger.x), static_cast<int>(event.tfinger.y), event.tfinger.fingerId);
 		} break;
 		case SDL_MOUSEBUTTONDOWN:
 			// Mouse clicks do not carry finger ID, treat as new press or stick

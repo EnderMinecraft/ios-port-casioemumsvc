@@ -144,6 +144,11 @@ namespace casioemu {
 		void RequestReturnToMenu() { return_to_menu_requested.store(true, std::memory_order_relaxed); }
 		bool ReturnToMenuRequested() const { return return_to_menu_requested.load(std::memory_order_relaxed); }
 		std::atomic<bool> return_to_menu_requested{false};
+		std::atomic<bool> reset_requested{false};
+		std::atomic<int> speed_mode{0};
+		void RequestReset() { reset_requested.store(true, std::memory_order_relaxed); }
+		int GetSpeedMode() const { return speed_mode.load(std::memory_order_relaxed); }
+		void CycleSpeedMode() { int cur = speed_mode.load(std::memory_order_relaxed); speed_mode.store((cur + 1) % 3, std::memory_order_relaxed); }
 		void Tick();
 		/**
 		 * Called when SDL_WINDOWEVENT_EXPOSED event is received. Does not re-frame.

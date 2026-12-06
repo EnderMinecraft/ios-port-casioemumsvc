@@ -31,6 +31,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #if _WIN32
 #include <Windows.h>
 #include <combaseapi.h>
@@ -117,7 +118,7 @@ static bool IsPointInImGuiWindow(float x, float y) {
 	if (io.WantCaptureMouse || ImGui::IsAnyItemActive()) {
 		return true;
 	}
-	if (y < top_bar_size)
+	if ((top_bar_size > 0 && y < top_bar_size) || IsPointInOverlayPill(x, y))
 		return true;
 
 	for (int i = g.Windows.Size - 1; i >= 0; --i) {
@@ -345,6 +346,7 @@ int main(int argc, char* argv[]) {
 	DiscordRPC::UpdatePresence(emulator.ModelDefinition.model_name);
 
 #ifdef CASIOEMU_MOBILE
+	std::unordered_set<SDL_FingerID> calculatorFingers;
 	TouchMouseTranslator touchTranslator(
 		SDL_GetWindowID(emulator.window),
 
@@ -527,10 +529,30 @@ int main(int argc, char* argv[]) {
 			}
 			break;
 #ifdef CASIOEMU_MOBILE
-		case SDL_FINGERDOWN:
+		case SDL_FINGERDOWN: {
+			const float fx = event.tfinger.x * static_cast<float>(wid);
+			const float fy = event.tfinger.y * static_cast<float>(hei);
+			const bool inEmu = (fx >= emulator.emu_rect.x && fx < emulator.emu_rect.x + emulator.emu_rect.w &&
+			                    fy >= emulator.emu_rect.y && fy < emulator.emu_rect.y + emulator.emu_rect.h);
+			if (!IsPointInImGuiWindow(fx, fy) && inEmu) {
+				calculatorFingers.insert(event.tfinger.fingerId);
+				emulator.UIEvent(event);
+			} else {
+				touchTranslator.HandleEvent(event, wid, hei);
+			}
+			break;
+		}
 		case SDL_FINGERUP:
+			if (calculatorFingers.erase(event.tfinger.fingerId) > 0) {
+				emulator.UIEvent(event);
+			} else {
+				touchTranslator.HandleEvent(event, wid, hei);
+			}
+			break;
 		case SDL_FINGERMOTION:
-			touchTranslator.HandleEvent(event, wid, hei);
+			if (calculatorFingers.count(event.tfinger.fingerId) == 0) {
+				touchTranslator.HandleEvent(event, wid, hei);
+			}
 			break;
 #else
 		case SDL_MOUSEBUTTONDOWN:

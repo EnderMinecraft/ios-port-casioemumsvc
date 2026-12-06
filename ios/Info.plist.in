@@ -92,6 +92,22 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>CasioEmuMsvc Model Package</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>CasioEmuMsvc saves calculator screenshots and recordings to your Photos library when you choose Save Image.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>CasioEmuMsvc uses local networking for online model login callbacks.</string>
 </dict>

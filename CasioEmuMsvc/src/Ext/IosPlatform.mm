@@ -117,6 +117,48 @@ void GetSafeAreaInsets(float& top, float& bottom, float& left, float& right) {
 	}
 }
 
+
+void ShareFile(const std::string& path) {
+	@autoreleasepool {
+		NSString* nsPath = [NSString stringWithUTF8String:path.c_str()];
+		if (!nsPath || ![[NSFileManager defaultManager] fileExistsAtPath:nsPath]) {
+			return;
+		}
+		NSURL* fileUrl = [NSURL fileURLWithPath:nsPath];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			UIViewController* rootVC = nil;
+			for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+				if (![scene isKindOfClass:[UIWindowScene class]])
+					continue;
+				UIWindowScene* ws = (UIWindowScene*)scene;
+				for (UIWindow* w in ws.windows) {
+					if (w.isKeyWindow && w.rootViewController) {
+						rootVC = w.rootViewController;
+						break;
+					}
+					if (!rootVC && !w.hidden && w.rootViewController) {
+						rootVC = w.rootViewController;
+					}
+				}
+				if (rootVC)
+					break;
+			}
+			if (!rootVC)
+				return;
+			while (rootVC.presentedViewController) {
+				rootVC = rootVC.presentedViewController;
+			}
+			UIActivityViewController* avc = [[UIActivityViewController alloc] initWithActivityItems:@[fileUrl] applicationActivities:nil];
+			if (avc.popoverPresentationController) {
+				avc.popoverPresentationController.sourceView = rootVC.view;
+				avc.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(rootVC.view.bounds), CGRectGetMidY(rootVC.view.bounds), 1, 1);
+				avc.popoverPresentationController.permittedArrowDirections = 0;
+			}
+			[rootVC presentViewController:avc animated:YES completion:nil];
+		});
+	}
+}
+
 } // namespace casioemu::ios
 
 #endif // TARGET_OS_IPHONE

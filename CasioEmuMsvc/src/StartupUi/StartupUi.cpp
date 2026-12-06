@@ -1490,6 +1490,31 @@ namespace casioemu {
 			static RomPackage current_rp;
 			static bool password_error = false;
 
+#ifdef CASIOEMU_IOS
+			if (!g_pending_open_in_file.empty()) {
+				std::filesystem::path dropped = g_pending_open_in_file;
+				g_pending_open_in_file.clear();
+				try {
+					std::ifstream ifs{dropped, std::ios::binary};
+					if (!ifs) throw std::runtime_error("Cannot open incoming file.");
+					RomPackage rp{};
+					Binary::Read(ifs, rp);
+					if (rp.IsEncrypted) {
+						show_password_input = true;
+						current_file = dropped;
+						current_rp = std::move(rp);
+						password_error = false;
+						std::fill((volatile char*)password, (volatile char*)password + 256, 0);
+					} else {
+						std::string unique_dirname = create_unique_directory(dropped.stem().string());
+						rp.ExtractTo("./models/" + unique_dirname);
+						Reload();
+					}
+				} catch (const std::exception&) {
+					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", "The opened file is not a valid ROM package.", nullptr);
+				}
+			}
+#endif
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, buttonHeight * 0.25f));
 			if (ImGui::Button("StartupUI.ImportRomPackage"_lc, ImVec2(buttonWidth, 0))) {
 				SystemDialogs::OpenFileDialog([&](std::filesystem::path f) {
@@ -2048,7 +2073,18 @@ static bool IsPointInStartupScrollableArea(float x, float y) {
 }
 #endif
 
+#ifdef CASIOEMU_IOS
+static std::string g_pending_open_in_file;
+#endif
+
 void HandleStartupEvent(const SDL_Event& event) {
+#ifdef CASIOEMU_IOS
+	if (event.type == SDL_DROPFILE && event.drop.file) {
+		g_pending_open_in_file = event.drop.file;
+		SDL_free(event.drop.file);
+		return;
+	}
+#endif
 #ifdef __ANDROID__
 	if (event.type == SDL_TEXTINPUT) {
 		ThemeManager::Instance().RegisterInputGlyphs(event.text.text);
