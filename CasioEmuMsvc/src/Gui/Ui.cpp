@@ -250,8 +250,8 @@ static void RenderDebuggerGuiWindows() {
 	float displayWidth = ImGui::GetIO().DisplaySize.x;
 	float totalWidth = displayWidth - safeLeft - safeRight;
 	float spacingBetweenElements = tm.padding * 1.2f;
-	float buttonWidth = (totalWidth - spacingBetweenElements * 2) * 0.25f;
-	float comboWidth = totalWidth - (buttonWidth * 2) - (spacingBetweenElements * 2);
+	float buttonWidth = (totalWidth - spacingBetweenElements * 3) * 0.19f;
+	float comboWidth = totalWidth - (buttonWidth * 3) - (spacingBetweenElements * 3);
 
 	static UIWindow* current_filter = 0;
 	ImGui::SetNextItemWidth(comboWidth);
@@ -277,6 +277,17 @@ static void RenderDebuggerGuiWindows() {
 	if (ImGui::Button("Close all", buttonSize)) {
 		for (auto& win : windows) {
 			win->open = false;
+		}
+	}
+
+	ImGui::SameLine(0, spacingBetweenElements);
+	if (ImGui::Button("Menu", buttonSize)) {
+		for (auto& win : windows) {
+			win->open = false;
+		}
+		if (m_emu) {
+			m_emu->RequestReturnToMenu();
+			m_emu->Shutdown();
 		}
 	}
 	// Let's record where we are.
@@ -583,6 +594,37 @@ namespace UIHelpers {
 	}
 }
 
+
+void gui_cleanup_session() {
+#ifndef CASIOEMU_CORE_WEB
+	for (auto* win : windows) {
+		delete win;
+	}
+	windows.clear();
+	code_viewer = nullptr;
+	snapshot_window = nullptr;
+	me_mmu = nullptr;
+	m_emu = nullptr;
+	n_ram_buffer = nullptr;
+
+	ImGui_ImplSDLRenderer2_Shutdown();
+	ImGui_ImplSDL2_Shutdown();
+	ImGui::DestroyContext();
+
+#ifndef SINGLE_WINDOW
+	if (renderer) {
+		SDL_DestroyRenderer(renderer);
+	}
+	if (window) {
+		SDL_DestroyWindow(window);
+	}
+#endif
+	renderer = nullptr;
+	window = nullptr;
+#else
+	CleanupWebDebuggerGuiWindows();
+#endif
+}
 
 void gui_cleanup() {
 #ifndef CASIOEMU_CORE_WEB

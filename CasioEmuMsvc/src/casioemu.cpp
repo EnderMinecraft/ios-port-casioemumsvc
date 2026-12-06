@@ -312,15 +312,17 @@ int main(int argc, char* argv[]) {
 	if (headless && argv_map["model"].empty()) {
 		PANIC("No model path supplied.\n");
 	}
-	if (argv_map["model"].empty()) {
-		auto selection = sui_loop();
-		argv_map["model"] = std::move(selection.model_path);
-		startup_resources = std::move(selection.resources);
+	const bool launched_with_model = !argv_map["model"].empty();
+	while (true) {
 		if (argv_map["model"].empty()) {
-      DiscordRPC::Shutdown();
-			return -1;
-	  }
-	}
+			auto selection = sui_loop();
+			argv_map["model"] = std::move(selection.model_path);
+			startup_resources = std::move(selection.resources);
+			if (argv_map["model"].empty()) {
+				DiscordRPC::Shutdown();
+				return 0;
+			}
+		}
 
 	// After startupui has done its job:
 	// startupui doesn't need that.
@@ -391,7 +393,6 @@ int main(int argc, char* argv[]) {
 #endif
 		}
 	});
-	t3.detach();
 #ifdef DBG
 	if (!no_dbg) {
 		test_gui(&guiCreated, emulator.window, emulator.renderer);
@@ -560,6 +561,21 @@ int main(int argc, char* argv[]) {
 	}
 	if (bg_txt) {
 		SDL_DestroyTexture(bg_txt);
+		bg_txt = nullptr;
+	}
+	if (background) {
+		SDL_FreeSurface(background);
+		background = nullptr;
+	}
+	const bool return_to_menu = emulator.ReturnToMenuRequested() && !launched_with_model;
+	if (!no_dbg && guiCreated) {
+		gui_cleanup_session();
+	}
+	if (!return_to_menu) {
+		break;
+	}
+	argv_map["model"].clear();
+	startup_resources.reset();
 	}
 #ifdef ENABLE_SENTRY
 	sentry_close();

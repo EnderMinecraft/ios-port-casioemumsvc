@@ -15,6 +15,7 @@ class CodeViewer;
 class SnapshotWindow;
 CodeViewer* test_gui(bool* guiCreated, SDL_Window*, SDL_Renderer*);
 void gui_cleanup();
+void gui_cleanup_session();
 void gui_loop();
 extern char* n_ram_buffer;
 extern int top_bar_size;
