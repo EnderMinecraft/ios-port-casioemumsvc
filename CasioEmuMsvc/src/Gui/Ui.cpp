@@ -486,6 +486,10 @@ void CleanupWebDebuggerGuiWindows() {
 		delete win;
 	}
 	windows.clear();
+	g_labels.clear();
+	injector = nullptr;
+	membp = nullptr;
+	top_bar_size = 0;
 	code_viewer = nullptr;
 	injector = nullptr;
 	membp = nullptr;
@@ -603,15 +607,11 @@ void gui_cleanup_session() {
 		delete win;
 	}
 	windows.clear();
-	g_labels.clear();
 	code_viewer = nullptr;
 	snapshot_window = nullptr;
-	injector = nullptr;
-	membp = nullptr;
 	me_mmu = nullptr;
 	m_emu = nullptr;
 	n_ram_buffer = nullptr;
-	top_bar_size = 0;
 
 	ImGui_ImplSDLRenderer2_Shutdown();
 	ImGui_ImplSDL2_Shutdown();
