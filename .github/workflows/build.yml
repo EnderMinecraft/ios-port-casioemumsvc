@@ -42,6 +42,7 @@ jobs:
 
     - name: Build iOS IPA
       run: |
+        rm -f build-ios/*.ipa
         chmod +x ios/build-ios.sh
         ./ios/build-ios.sh
 
@@ -49,7 +50,7 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: Release
-        path: build-ios/CasioEmuMsvc-iOS.ipa
+        path: build-ios/CasioEmuMsvc-iOS-TrollStore-LiveContainer.ipa
         if-no-files-found: error
 
   release:
@@ -93,7 +94,7 @@ jobs:
     - name: Prepare Release Assets
       run: |
         mkdir -p release_assets
-        mv ./artifacts/CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa "./release_assets/CasioEmuMsvc-iOS-${{ env.COMMIT_HASH }}.ipa"
+        mv ./artifacts/CasioEmuMsvc-iOS-TrollStore-LiveContainer.ipa "./release_assets/CasioEmuMsvc-iOS-${{ env.COMMIT_HASH }}.ipa"
         ls -la release_assets/
 
     - name: Create GitHub Release
