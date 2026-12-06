@@ -40,7 +40,7 @@ jobs:
         restore-keys: |
           ios-ninja-
 
-    - name: Build iOS IPA (TrollStore & LiveContainer)
+    - name: Build iOS IPA
       run: |
         chmod +x ios/build-ios.sh
         ./ios/build-ios.sh
@@ -48,8 +48,8 @@ jobs:
     - name: Upload iOS IPA Artifact
       uses: actions/upload-artifact@v7
       with:
-        name: Release-iOS16-TrollStore-LiveContainer
-        path: build-ios/CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa
+        name: Release
+        path: build-ios/CasioEmuMsvc-iOS.ipa
         if-no-files-found: error
 
   release:
@@ -68,7 +68,7 @@ jobs:
     - name: Download iOS IPA Artifact
       uses: actions/download-artifact@v8
       with:
-        name: Release-iOS16-TrollStore-LiveContainer
+        name: Release
         path: ./artifacts
 
     - name: Generate Release Details
@@ -93,7 +93,7 @@ jobs:
     - name: Prepare Release Assets
       run: |
         mkdir -p release_assets
-        mv ./artifacts/CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa "./release_assets/CasioEmuMsvc-iOS16-${{ env.COMMIT_HASH }}.ipa"
+        mv ./artifacts/CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa "./release_assets/CasioEmuMsvc-iOS-${{ env.COMMIT_HASH }}.ipa"
         ls -la release_assets/
 
     - name: Create GitHub Release
