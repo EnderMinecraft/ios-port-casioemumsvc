@@ -232,6 +232,12 @@ namespace casioemu {
 		if (hardware_id == HW_TI_MULTI_VIEW) cycles_per_second = 1000000; // Microsecond scheduling, as in the reference JS.
 		timer_interval = GetTimerInterval(hardware_id);
 
+		if (auto it = ModelDefinition.extra.find("clock_override_hz"); it != ModelDefinition.extra.end() && !it->second.empty()) {
+			try {
+				unsigned long long ov = std::stoull(it->second);
+				if (ov > 0) cycles_per_second = static_cast<unsigned int>(ov);
+			} catch (...) {}
+		}
 		cycles.Setup(cycles_per_second, timer_interval);
 		chipset.Setup();
 
@@ -401,6 +407,12 @@ namespace casioemu {
 		if (hardware_id == HW_TI_MULTI_VIEW) cycles_per_second = 1000000; // Microsecond scheduling, as in the reference JS.
 		timer_interval = GetTimerInterval(hardware_id);
 
+		if (auto it = ModelDefinition.extra.find("clock_override_hz"); it != ModelDefinition.extra.end() && !it->second.empty()) {
+			try {
+				unsigned long long ov = std::stoull(it->second);
+				if (ov > 0) cycles_per_second = static_cast<unsigned int>(ov);
+			} catch (...) {}
+		}
 		cycles.Setup(cycles_per_second, timer_interval);
 		chipset.Setup();
 
