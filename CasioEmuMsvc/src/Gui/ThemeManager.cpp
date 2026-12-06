@@ -284,10 +284,43 @@ void ThemeManager::UpdateUIScale() {
 	style.GrabMinSize = 30.0f * touchScale;
 	style.WindowTitleAlign = ImVec2(0.5f, 0.5f);
 	style.MouseCursorScale = 1.2f * touchScale;
-	float rounding = 7.5f * std::min(touchScale, 1.3f);
+	float rounding = 12.0f * std::min(touchScale, 1.25f);
 	style.WindowRounding = rounding;
 	style.ChildRounding = rounding;
-	style.FrameRounding = rounding;
+	style.FrameRounding = 10.0f * std::min(touchScale, 1.25f);
+	style.PopupRounding = rounding;
+	style.GrabRounding = 10.0f;
+	style.ScrollbarRounding = 12.0f;
+
+	const bool iosDark = m_settings.isDarkMode || casioemu::ios::IsSystemDarkMode();
+	ImVec4* cols = style.Colors;
+	if (iosDark) {
+		cols[ImGuiCol_WindowBg]         = ImVec4(0.07f, 0.07f, 0.08f, 0.96f);
+		cols[ImGuiCol_ChildBg]          = ImVec4(0.11f, 0.11f, 0.12f, 0.96f);
+		cols[ImGuiCol_PopupBg]          = ImVec4(0.14f, 0.14f, 0.15f, 0.98f);
+		cols[ImGuiCol_FrameBg]          = ImVec4(0.17f, 0.17f, 0.19f, 1.00f);
+		cols[ImGuiCol_FrameBgHovered]   = ImVec4(0.22f, 0.22f, 0.25f, 1.00f);
+		cols[ImGuiCol_Button]           = ImVec4(0.17f, 0.17f, 0.19f, 1.00f);
+		cols[ImGuiCol_ButtonHovered]    = ImVec4(0.04f, 0.52f, 1.00f, 0.85f);
+		cols[ImGuiCol_ButtonActive]     = ImVec4(0.04f, 0.52f, 1.00f, 1.00f);
+		cols[ImGuiCol_Header]           = ImVec4(0.04f, 0.52f, 1.00f, 0.35f);
+		cols[ImGuiCol_HeaderHovered]    = ImVec4(0.04f, 0.52f, 1.00f, 0.55f);
+		cols[ImGuiCol_SliderGrab]       = ImVec4(0.04f, 0.52f, 1.00f, 1.00f);
+		cols[ImGuiCol_CheckMark]        = ImVec4(0.04f, 0.52f, 1.00f, 1.00f);
+	} else {
+		cols[ImGuiCol_WindowBg]         = ImVec4(0.95f, 0.95f, 0.97f, 0.98f);
+		cols[ImGuiCol_ChildBg]          = ImVec4(1.00f, 1.00f, 1.00f, 0.98f);
+		cols[ImGuiCol_PopupBg]          = ImVec4(1.00f, 1.00f, 1.00f, 0.99f);
+		cols[ImGuiCol_FrameBg]          = ImVec4(0.90f, 0.90f, 0.92f, 1.00f);
+		cols[ImGuiCol_FrameBgHovered]   = ImVec4(0.84f, 0.84f, 0.88f, 1.00f);
+		cols[ImGuiCol_Button]           = ImVec4(0.90f, 0.90f, 0.92f, 1.00f);
+		cols[ImGuiCol_ButtonHovered]    = ImVec4(0.00f, 0.48f, 1.00f, 0.85f);
+		cols[ImGuiCol_ButtonActive]     = ImVec4(0.00f, 0.48f, 1.00f, 1.00f);
+		cols[ImGuiCol_Header]           = ImVec4(0.00f, 0.48f, 1.00f, 0.25f);
+		cols[ImGuiCol_HeaderHovered]    = ImVec4(0.00f, 0.48f, 1.00f, 0.45f);
+		cols[ImGuiCol_SliderGrab]       = ImVec4(0.00f, 0.48f, 1.00f, 1.00f);
+		cols[ImGuiCol_CheckMark]        = ImVec4(0.00f, 0.48f, 1.00f, 1.00f);
+	}
 #else
 	float densityDpi = GetDensityDpi();
 	float densityScale = densityDpi / 160.0f;

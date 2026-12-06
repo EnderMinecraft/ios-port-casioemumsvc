@@ -159,6 +159,273 @@ void ShareFile(const std::string& path) {
 	}
 }
 
+
+bool IsSystemDarkMode() {
+	@autoreleasepool {
+		if (@available(iOS 13.0, *)) {
+			return [UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark;
+		}
+		return false;
+	}
+}
+
+std::string GetSystemUIFontPath() {
+	@autoreleasepool {
+		NSArray<NSString*>* candidates = @[
+			@"/System/Library/Fonts/Core/SFUI.ttf",
+			@"/System/Library/Fonts/CoreUI/SFUIRegular.ttf",
+			@"/System/Library/Fonts/Core/SFNS.ttf",
+			@"/System/Library/Fonts/LanguageSupport/PingFang.ttc"
+		];
+		NSFileManager* fm = [NSFileManager defaultManager];
+		for (NSString* path in candidates) {
+			if ([fm isReadableFileAtPath:path]) {
+				return std::string([path UTF8String]);
+			}
+		}
+		return "";
+	}
+}
+
+static UIVisualEffectView* g_nativeToolPillContainer = nil;
+static NativeToolMenuCallbacks g_toolCallbacks;
+
+static UIWindow* FindKeyUIWindow() {
+	for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+		if (![scene isKindOfClass:[UIWindowScene class]])
+			continue;
+		UIWindowScene* ws = (UIWindowScene*)scene;
+		for (UIWindow* w in ws.windows) {
+			if (w.isKeyWindow)
+				return w;
+		}
+		for (UIWindow* w in ws.windows) {
+			if (!w.hidden)
+				return w;
+		}
+	}
+	return nil;
+}
+
+@interface CasioToolSheetViewController : UITableViewController
+@end
+
+@implementation CasioToolSheetViewController
+
+- (instancetype)init {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Tools";
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+	    initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+	                         target:self
+	                         action:@selector(onDone)];
+}
+
+- (void)onDone {
+	[self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
+	return 3;
+}
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+	if (section == 0) return @"Controls";
+	if (section == 1) return @"Debugger Tools";
+	return @"Session";
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	if (section == 0) return 4;
+	if (section == 1) return static_cast<NSInteger>(g_toolCallbacks.toolNames.size());
+	return 2;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	static NSString* cellId = @"CasioToolCell";
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:cellId];
+	if (!cell) {
+		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cellId];
+	}
+	cell.accessoryType = UITableViewCellAccessoryNone;
+	cell.textLabel.textColor = [UIColor labelColor];
+	cell.imageView.tintColor = [UIColor systemBlueColor];
+	cell.imageView.image = nil;
+
+	if (indexPath.section == 0) {
+		if (indexPath.row == 0) {
+			bool paused = g_toolCallbacks.isPaused ? g_toolCallbacks.isPaused() : false;
+			cell.textLabel.text = paused ? @"Resume Emulation" : @"Pause Emulation";
+			cell.imageView.image = [UIImage systemImageNamed:(paused ? @"play.fill" : @"pause.fill")];
+		} else if (indexPath.row == 1) {
+			int spd = g_toolCallbacks.getSpeedMode ? g_toolCallbacks.getSpeedMode() : 0;
+			cell.textLabel.text = (spd == 2) ? @"Speed: 4x" : ((spd == 1) ? @"Speed: 2x" : @"Speed: 1x");
+			cell.imageView.image = [UIImage systemImageNamed:@"hare.fill"];
+		} else if (indexPath.row == 2) {
+			cell.textLabel.text = @"Reset Calculator";
+			cell.imageView.image = [UIImage systemImageNamed:@"arrow.counterclockwise"];
+		} else {
+			cell.textLabel.text = @"Screenshot & Share";
+			cell.imageView.image = [UIImage systemImageNamed:@"camera.fill"];
+		}
+	} else if (indexPath.section == 1) {
+		int idx = static_cast<int>(indexPath.row);
+		if (idx >= 0 && idx < static_cast<int>(g_toolCallbacks.toolNames.size())) {
+			cell.textLabel.text = [NSString stringWithUTF8String:g_toolCallbacks.toolNames[idx].c_str()] ?: @"Tool";
+			bool isOpen = g_toolCallbacks.isToolOpen ? g_toolCallbacks.isToolOpen(idx) : false;
+			cell.accessoryType = isOpen ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		}
+	} else {
+		if (indexPath.row == 0) {
+			cell.textLabel.text = @"Close All Windows";
+			cell.imageView.image = [UIImage systemImageNamed:@"xmark.square"];
+		} else {
+			cell.textLabel.text = @"Return to Model Menu";
+			cell.textLabel.textColor = [UIColor systemRedColor];
+			cell.imageView.tintColor = [UIColor systemRedColor];
+			cell.imageView.image = [UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"];
+		}
+	}
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	if (indexPath.section == 0) {
+		if (indexPath.row == 0 && g_toolCallbacks.togglePause) {
+			g_toolCallbacks.togglePause();
+			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+		} else if (indexPath.row == 1 && g_toolCallbacks.cycleSpeedMode) {
+			g_toolCallbacks.cycleSpeedMode();
+			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+		} else if (indexPath.row == 2 && g_toolCallbacks.resetEmulator) {
+			g_toolCallbacks.resetEmulator();
+			[self dismissViewControllerAnimated:YES completion:nil];
+		} else if (indexPath.row == 3 && g_toolCallbacks.takeScreenshot) {
+			[self dismissViewControllerAnimated:YES completion:^{
+				g_toolCallbacks.takeScreenshot();
+			}];
+		}
+	} else if (indexPath.section == 1) {
+		int idx = static_cast<int>(indexPath.row);
+		if (g_toolCallbacks.toggleTool) {
+			g_toolCallbacks.toggleTool(idx);
+		}
+		[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+	} else {
+		if (indexPath.row == 0 && g_toolCallbacks.closeAllTools) {
+			g_toolCallbacks.closeAllTools();
+			[tableView reloadData];
+		} else if (indexPath.row == 1 && g_toolCallbacks.returnToMenu) {
+			[self dismissViewControllerAnimated:YES completion:^{
+				g_toolCallbacks.returnToMenu();
+			}];
+		}
+	}
+}
+
+@end
+
+@interface CasioToolPillTarget : NSObject
+- (void)onTapPill:(id)sender;
+@end
+
+@implementation CasioToolPillTarget
+- (void)onTapPill:(id)sender {
+	UIWindow* keyWindow = FindKeyUIWindow();
+	if (!keyWindow || !keyWindow.rootViewController)
+		return;
+	UIViewController* rootVC = keyWindow.rootViewController;
+	while (rootVC.presentedViewController) {
+		rootVC = rootVC.presentedViewController;
+	}
+	CasioToolSheetViewController* sheetVC = [[CasioToolSheetViewController alloc] init];
+	UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:sheetVC];
+	if (@available(iOS 15.0, *)) {
+		UISheetPresentationController* sheet = nav.sheetPresentationController;
+		if (sheet) {
+			sheet.detents = @[
+				[UISheetPresentationControllerDetent mediumDetent],
+				[UISheetPresentationControllerDetent largeDetent]
+			];
+			sheet.prefersGrabberVisible = YES;
+			sheet.preferredCornerRadius = 20.0;
+		}
+	}
+	[rootVC presentViewController:nav animated:YES completion:nil];
+}
+@end
+
+static CasioToolPillTarget* g_toolPillTarget = nil;
+
+void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
+	g_toolCallbacks = callbacks;
+	@autoreleasepool {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (g_nativeToolPillContainer) {
+				[g_nativeToolPillContainer removeFromSuperview];
+				g_nativeToolPillContainer = nil;
+			}
+			UIWindow* keyWindow = FindKeyUIWindow();
+			if (!keyWindow || !keyWindow.rootViewController || !keyWindow.rootViewController.view)
+				return;
+
+			if (!g_toolPillTarget) {
+				g_toolPillTarget = [[CasioToolPillTarget alloc] init];
+			}
+
+			UIView* hostView = keyWindow.rootViewController.view;
+			UIBlurEffect* blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+			UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:blur];
+			pill.translatesAutoresizingMaskIntoConstraints = NO;
+			pill.layer.cornerRadius = 17.0;
+			pill.clipsToBounds = YES;
+			pill.layer.borderWidth = 0.5;
+			pill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+
+			UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
+			btn.translatesAutoresizingMaskIntoConstraints = NO;
+			UIImage* icon = [UIImage systemImageNamed:@"slider.horizontal.3"];
+			[btn setImage:icon forState:UIControlStateNormal];
+			[btn setTitle:@" Tools" forState:UIControlStateNormal];
+			btn.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+			btn.contentEdgeInsets = UIEdgeInsetsMake(6.0, 12.0, 6.0, 12.0);
+			[btn addTarget:g_toolPillTarget action:@selector(onTapPill:) forControlEvents:UIControlEventTouchUpInside];
+
+			[pill.contentView addSubview:btn];
+			[hostView addSubview:pill];
+
+			[NSLayoutConstraint activateConstraints:@[
+				[btn.topAnchor constraintEqualToAnchor:pill.contentView.topAnchor],
+				[btn.bottomAnchor constraintEqualToAnchor:pill.contentView.bottomAnchor],
+				[btn.leadingAnchor constraintEqualToAnchor:pill.contentView.leadingAnchor],
+				[btn.trailingAnchor constraintEqualToAnchor:pill.contentView.trailingAnchor],
+				[pill.topAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.topAnchor constant:6.0],
+				[pill.trailingAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.trailingAnchor constant:-12.0],
+				[pill.heightAnchor constraintEqualToConstant:34.0]
+			]];
+
+			g_nativeToolPillContainer = pill;
+		});
+	}
+}
+
+void HideNativeToolPill() {
+	@autoreleasepool {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (g_nativeToolPillContainer) {
+				[g_nativeToolPillContainer removeFromSuperview];
+				g_nativeToolPillContainer = nil;
+			}
+		});
+	}
+}
+
 } // namespace casioemu::ios
 
 #endif // TARGET_OS_IPHONE

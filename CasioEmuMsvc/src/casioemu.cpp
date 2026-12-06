@@ -489,6 +489,9 @@ int main(int argc, char* argv[]) {
 			SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 			SDL_RenderFillRect(renderer, 0);
 #ifdef SINGLE_WINDOW
+#ifdef CASIOEMU_IOS
+			touchTranslator.Update(ImGui::GetIO().DeltaTime);
+#endif
 			emulator.Frame();
 			{
 				ImGuiIO& io = ImGui::GetIO();

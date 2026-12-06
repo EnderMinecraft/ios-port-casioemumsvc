@@ -4,11 +4,11 @@
 
 # CasioEmuMsvc (iOS Port)
 
-**An unofficial iOS (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators, packaged for TrollStore and LiveContainer.**
+**An unofficial iOS 14.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators, packaged for TrollStore and LiveContainer.**
 
 
 [![License](https://img.shields.io/github/license/EnderMinecraft/ios-port-casioemumsvc)](LICENSE)
-[![Platform](https://img.shields.io/badge/%E2%80%8B-iOS%2014%2B-7f7dff?logo=apple&logoColor=white)]()
+[![Platform](https://img.shields.io/badge/%E2%80%8B-iOS%2016%2B-7f7dff?logo=apple&logoColor=white)]()
 [![Stars](https://img.shields.io/github/stars/EnderMinecraft/ios-port-casioemumsvc)](https://github.com/EnderMinecraft/ios-port-casioemumsvc/stargazers)
 [![Discord](https://img.shields.io/discord/NM39VPdJTf?label=Discord&logo=discord&)](https://discord.gg/NM39VPdJTf)
 [![Build iOS IPA](https://github.com/EnderMinecraft/ios-port-casioemumsvc/actions/workflows/build.yml/badge.svg)](https://github.com/EnderMinecraft/ios-port-casioemumsvc/actions/workflows/build.yml)
@@ -43,7 +43,7 @@
 ## Building the `.ipa`
 
 ### GitHub Actions (Recommended)
-Push to the repository or trigger the **Build iOS IPA** workflow (`.github/workflows/build.yml`). It configures CMake with **Ninja** (`arm64`, iOS 14.0+ SDK, `libcurl` Secure Transport), caches `build-ios`, and uploads `Release-iOS16-TrollStore-LiveContainer` (`CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa`).
+Push to the repository or trigger the **Build iOS IPA** workflow (`.github/workflows/build.yml`). It configures CMake with **Ninja** (`arm64`, iOS 14.0+ SDK, `libcurl` Secure Transport), caches `build-ios`, and uploads `Release-iOS-TrollStore-LiveContainer` (`CasioEmuMsvc-iOS-TrollStore-LiveContainer.ipa`).
 
 ### Local macOS Build
 Requires Xcode (iOS SDK), CMake, and Ninja (`ldid` or `codesign` for ad-hoc signing):
@@ -54,7 +54,7 @@ chmod +x ios/build-ios.sh
 ./ios/build-ios.sh
 ```
 
-The output `.ipa` is written to `build-ios/CasioEmuMsvc-iOS16-TrollStore-LiveContainer.ipa`.
+The output `.ipa` is written to `build-ios/CasioEmuMsvc-iOS-TrollStore-LiveContainer.ipa`.
 
 ---
 

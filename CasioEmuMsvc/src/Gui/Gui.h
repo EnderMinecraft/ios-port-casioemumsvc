@@ -1,4 +1,7 @@
 #pragma once
+#ifdef CASIOEMU_IOS
+#include "Ext/IosPlatform.h"
+#endif
 #include "Localization.h"
 #include <filesystem>
 #include <imgui.h>
@@ -213,6 +216,12 @@ inline void RebuildFont(float scale = 0.0f) {
 	// 1. 加载等宽基础字体 (Monospace Base)
 	// 这是改动最大的地方，确保英文和代码符号绝对等宽
 	std::string mono_font_path = GetMonospaceFontPath();
+#ifdef CASIOEMU_IOS
+	std::string ios_ui_font = casioemu::ios::GetSystemUIFontPath();
+	if (!ios_ui_font.empty()) {
+		mono_font_path = ios_ui_font;
+	}
+#endif
 #ifdef __ANDROID__
 	ImWchar extended_script_sample = 0;
 	const char* extended_script_name = nullptr;

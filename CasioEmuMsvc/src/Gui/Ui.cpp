@@ -241,7 +241,11 @@ static void RenderDebuggerGuiWindows() {
 	//	}
 	// #endif
 
-#ifdef SINGLE_WINDOW
+#ifdef CASIOEMU_IOS
+	// Native UIKit pull-down pill handles emulation controls on iOS; hide ImGui Overlay bar.
+	top_bar_size = 0;
+	g_overlay_pill_rect = ImRect();
+#elif defined(SINGLE_WINDOW)
 	auto& tm = ThemeManager::Instance();
 	float safeLeft = tm.padding * 1.5f;
 	float safeTop = tm.padding * 1.5f;
@@ -595,7 +599,51 @@ CodeViewer* test_gui(bool* guiCreated, SDL_Window* wnd, SDL_Renderer* rnd) {
 
 	if (guiCreated)
 		*guiCreated = true;
-	return CreateDebuggerGuiWindows();
+	CodeViewer* cv = CreateDebuggerGuiWindows();
+#ifdef CASIOEMU_IOS
+	{
+		casioemu::ios::NativeToolMenuCallbacks cb;
+		for (auto* w : windows) {
+			cb.toolNames.push_back(w && w->name ? w->name : "Tool");
+		}
+		cb.isToolOpen = [](int idx) -> bool {
+			return (idx >= 0 && idx < static_cast<int>(windows.size()) && windows[idx]) ? windows[idx]->open : false;
+		};
+		cb.toggleTool = [](int idx) {
+			if (idx >= 0 && idx < static_cast<int>(windows.size()) && windows[idx]) {
+				windows[idx]->open = !windows[idx]->open;
+				if (windows[idx]->open) windows[idx]->BringToFront();
+			}
+		};
+		cb.closeAllTools = []() {
+			for (auto* w : windows) { if (w) w->open = false; }
+		};
+		cb.returnToMenu = []() {
+			for (auto* w : windows) { if (w) w->open = false; }
+			if (m_emu) { m_emu->RequestReturnToMenu(); m_emu->Shutdown(); }
+		};
+		cb.isPaused = []() -> bool {
+			return m_emu ? m_emu->GetPaused() : false;
+		};
+		cb.togglePause = []() {
+			if (m_emu) m_emu->SetPaused(!m_emu->GetPaused());
+		};
+		cb.resetEmulator = []() {
+			if (m_emu) m_emu->RequestReset();
+		};
+		cb.getSpeedMode = []() -> int {
+			return m_emu ? m_emu->GetSpeedMode() : 0;
+		};
+		cb.cycleSpeedMode = []() {
+			if (m_emu) m_emu->CycleSpeedMode();
+		};
+		cb.takeScreenshot = []() {
+			if (m_emu) m_emu->screenshot_requested.store(true);
+		};
+		casioemu::ios::ShowNativeToolPill(cb);
+	}
+#endif
+	return cv;
 }
 #endif
 
@@ -732,6 +780,9 @@ namespace UIHelpers {
 
 
 void gui_cleanup_session() {
+#ifdef CASIOEMU_IOS
+	casioemu::ios::HideNativeToolPill();
+#endif
 #ifndef CASIOEMU_CORE_WEB
 	ClearAllHooks();
 	for (auto* win : windows) {

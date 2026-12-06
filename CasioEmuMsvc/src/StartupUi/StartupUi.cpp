@@ -2241,6 +2241,9 @@ StartupSelection sui_loop() {
 			}
 		}
 		if (needs_render) {
+#ifdef CASIOEMU_IOS
+			startupTouchTranslator.Update(ImGui::GetIO().DeltaTime);
+#endif
 			ImGui_ImplSDLRenderer2_NewFrame();
 			ImGui_ImplSDL2_NewFrame();
 			ImGui::NewFrame();
