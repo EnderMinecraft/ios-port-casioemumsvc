@@ -1516,11 +1516,22 @@ namespace casioemu {
 					RomPackage rp{};
 					Binary::Read(ifs, rp);
 					if (rp.IsEncrypted) {
-						show_password_input = true;
-						current_file = dropped;
-						current_rp = std::move(rp);
-						password_error = false;
-						std::fill((volatile char*)password, (volatile char*)password + 256, 0);
+						auto rpPtr = std::make_shared<RomPackage>(std::move(rp));
+						auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
+						*promptFn = [this, rpPtr, dropped, promptFn](const std::string& msg) {
+							casioemu::ios::PromptPassword("", msg, [this, rpPtr, dropped, promptFn](const std::string& pwd) {
+								if (pwd.empty()) return;
+								try {
+									rpPtr->Decrypt(pwd.c_str());
+									std::string unique_dirname = create_unique_directory(dropped.stem().string());
+									rpPtr->ExtractTo("./models/" + unique_dirname);
+									Reload();
+								} catch (const std::exception&) {
+									(*promptFn)("Incorrect password. Please try again:");
+								}
+							});
+						};
+						(*promptFn)("This ROM package is encrypted.");
 					} else {
 						std::string unique_dirname = create_unique_directory(dropped.stem().string());
 						rp.ExtractTo("./models/" + unique_dirname);
@@ -2240,7 +2251,7 @@ StartupSelection sui_loop() {
 					if (rp->IsEncrypted) {
 						auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
 						*promptFn = [&ui, rp, f, promptFn](const std::string& msg) {
-							casioemu::ios::PromptPassword("Encrypted Package", msg, [&ui, rp, f, promptFn](const std::string& pwd) {
+							casioemu::ios::PromptPassword("", msg, [&ui, rp, f, promptFn](const std::string& pwd) {
 								if (pwd.empty()) return;
 								try {
 									rp->Decrypt(pwd.c_str());
@@ -2252,7 +2263,7 @@ StartupSelection sui_loop() {
 								}
 							});
 						};
-						(*promptFn)("Enter package password:");
+						(*promptFn)("This ROM package is encrypted.");
 					} else {
 						std::string unique_dirname = ui.create_unique_directory(f.stem().string());
 						rp->ExtractTo("./models/" + unique_dirname);

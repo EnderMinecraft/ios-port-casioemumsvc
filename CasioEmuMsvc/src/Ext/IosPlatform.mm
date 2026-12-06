@@ -230,6 +230,59 @@ static NativeToolMenuCallbacks g_toolCallbacks;
 static casioemu::ios::NativeModelBrowserCallbacks g_browserCallbacks;
 static UINavigationController* g_browserNavController = nil;
 
+static UIWindow* g_transitionOverlayWindow = nil;
+
+static UIWindow* FindKeyUIWindow();
+
+static void BeginScreenTransitionOverlay() {
+	UIWindow* keyWindow = FindKeyUIWindow();
+	if (!keyWindow || !keyWindow.windowScene) return;
+	if (!g_transitionOverlayWindow) {
+		g_transitionOverlayWindow = [[UIWindow alloc] initWithWindowScene:keyWindow.windowScene];
+		g_transitionOverlayWindow.windowLevel = UIWindowLevelAlert - 1.0;
+		g_transitionOverlayWindow.userInteractionEnabled = NO;
+		g_transitionOverlayWindow.backgroundColor = [UIColor systemBackgroundColor];
+	}
+	UIView* snap = [keyWindow snapshotViewAfterScreenUpdates:NO];
+	for (UIView* sub in [g_transitionOverlayWindow.subviews copy]) {
+		[sub removeFromSuperview];
+	}
+	if (snap) {
+		snap.frame = g_transitionOverlayWindow.bounds;
+		snap.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		[g_transitionOverlayWindow addSubview:snap];
+	}
+	g_transitionOverlayWindow.alpha = 1.0;
+	g_transitionOverlayWindow.hidden = NO;
+
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		if (g_transitionOverlayWindow && !g_transitionOverlayWindow.hidden && g_transitionOverlayWindow.alpha > 0.0) {
+			[UIView animateWithDuration:0.2 animations:^{
+				g_transitionOverlayWindow.alpha = 0.0;
+			} completion:^(BOOL finished) {
+				if (finished) {
+					g_transitionOverlayWindow.hidden = YES;
+					for (UIView* sub in [g_transitionOverlayWindow.subviews copy]) {
+						[sub removeFromSuperview];
+					}
+				}
+			}];
+		}
+	});
+}
+
+static void FinishScreenTransitionOverlay() {
+	if (!g_transitionOverlayWindow || g_transitionOverlayWindow.hidden) return;
+	[UIView animateWithDuration:0.22 delay:0.04 options:UIViewAnimationOptionCurveEaseOut animations:^{
+		g_transitionOverlayWindow.alpha = 0.0;
+	} completion:^(BOOL finished) {
+		g_transitionOverlayWindow.hidden = YES;
+		for (UIView* sub in [g_transitionOverlayWindow.subviews copy]) {
+			[sub removeFromSuperview];
+		}
+	}];
+}
+
 static UIWindow* FindKeyUIWindow() {
 	for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
 		if (![scene isKindOfClass:[UIWindowScene class]])
@@ -1381,6 +1434,7 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 
 			g_nativeToolPillContainer = toolPill;
 			g_nativeMenuPillContainer = menuPill;
+			FinishScreenTransitionOverlay();
 		});
 	}
 }
@@ -1388,6 +1442,7 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 void HideNativeToolPill() {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
+			BeginScreenTransitionOverlay();
 			if (g_nativeToolPillContainer) {
 				[g_nativeToolPillContainer removeFromSuperview];
 				g_nativeToolPillContainer = nil;
@@ -1420,7 +1475,9 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 			UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:browserVC];
 			nav.modalPresentationStyle = UIModalPresentationFullScreen;
 			g_browserNavController = nav;
-			[rootVC presentViewController:nav animated:NO completion:nil];
+			[rootVC presentViewController:nav animated:NO completion:^{
+				FinishScreenTransitionOverlay();
+			}];
 		});
 	}
 }
@@ -1448,7 +1505,8 @@ void PromptPassword(const std::string& title, const std::string& message, std::f
 			while (rootVC.presentedViewController) {
 				rootVC = rootVC.presentedViewController;
 			}
-			NSString* nsTitle = [NSString stringWithUTF8String:title.c_str()] ?: @"Password";
+			NSString* defaultHeader = LocalizedSheetString(nullptr, "Enter Decrypt Password", "Nhập mật khẩu giải mã", "输入解密密码", "復号パスワードを入力", "복호화 비밀번호 입력", "Введите пароль расшифровки", "Mot de passe de déchiffrement", "Entschlüsselungspasswort", "Contraseña de descifrado");
+			NSString* nsTitle = (!title.empty() ? [NSString stringWithUTF8String:title.c_str()] : nil) ?: defaultHeader;
 			NSString* nsMsg = [NSString stringWithUTF8String:message.c_str()] ?: @"";
 			UIAlertController* alert = [UIAlertController alertControllerWithTitle:nsTitle message:nsMsg preferredStyle:UIAlertControllerStyleAlert];
 			[alert addTextFieldWithConfigurationHandler:^(UITextField* tf) {
@@ -1469,8 +1527,9 @@ void PromptPassword(const std::string& title, const std::string& message, std::f
 void HideNativeModelBrowser() {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
+			BeginScreenTransitionOverlay();
 			if (g_browserNavController) {
-				[g_browserNavController dismissViewControllerAnimated:YES completion:nil];
+				[g_browserNavController dismissViewControllerAnimated:NO completion:nil];
 				g_browserNavController = nil;
 			}
 		});
