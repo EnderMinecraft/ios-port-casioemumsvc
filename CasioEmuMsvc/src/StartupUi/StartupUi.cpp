@@ -2197,7 +2197,7 @@ StartupSelection sui_loop() {
 			}
 			return out;
 		};
-		bcb.launchModel = [&ui, frame_event, window2](const std::string& path) {
+		bcb.launchModel = [&ui, frame_event](const std::string& path) {
 			ui.selected_path = path;
 			auto iter = std::find(ui.recently_used.begin(), ui.recently_used.end(), path);
 			if (iter != ui.recently_used.end())
@@ -2218,8 +2218,8 @@ StartupSelection sui_loop() {
 				try {
 					std::ifstream ifs{f, std::ios::binary};
 					if (!ifs) throw std::runtime_error("Cannot open selected file.");
-					RomPackage rp;
-					rp.Load(ifs);
+					RomPackage rp{};
+					Binary::Read(ifs, rp);
 					std::string filename = f.stem().string();
 					std::string unique_dirname = ui.create_unique_directory(filename);
 					rp.ExtractTo("./models/" + unique_dirname);
