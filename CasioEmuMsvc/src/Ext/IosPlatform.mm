@@ -3,6 +3,7 @@
 #if TARGET_OS_IPHONE
 
 #include "IosPlatform.h"
+#include "Localization.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
@@ -228,6 +229,36 @@ static UIWindow* FindKeyUIWindow() {
 
 } // namespace casioemu::ios
 
+static NSString* LocalizedSheetString(
+    const char* key,
+    const char* en,
+    const char* vi,
+    const char* zh,
+    const char* ja,
+    const char* ko,
+    const char* ru,
+    const char* fr,
+    const char* de,
+    const char* es) {
+	if (key && key[0] != '\0') {
+		std::string val = g_local.Get(key);
+		if (!val.empty() && val != key) {
+			return [NSString stringWithUTF8String:val.c_str()] ?: [NSString stringWithUTF8String:en];
+		}
+	}
+	std::string lang = g_local.GetCurrentLanguage();
+	const char* chosen = en;
+	if (lang.rfind("vi", 0) == 0) chosen = vi;
+	else if (lang.rfind("zh", 0) == 0) chosen = zh;
+	else if (lang.rfind("ja", 0) == 0) chosen = ja;
+	else if (lang.rfind("ko", 0) == 0) chosen = ko;
+	else if (lang.rfind("ru", 0) == 0) chosen = ru;
+	else if (lang.rfind("fr", 0) == 0) chosen = fr;
+	else if (lang.rfind("de", 0) == 0) chosen = de;
+	else if (lang.rfind("es", 0) == 0) chosen = es;
+	return [NSString stringWithUTF8String:chosen] ?: @"";
+}
+
 @interface CasioToolSheetViewController : UITableViewController
 @end
 
@@ -240,13 +271,15 @@ static UIWindow* FindKeyUIWindow() {
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = @"Tools";
+	self.title = LocalizedSheetString(nullptr, "Tools", "Công cụ", "工具", "ツール", "도구", "Инструменты", "Outils", "Werkzeuge", "Herramientas");
 	self.tableView.rowHeight = 44.0;
 	self.tableView.estimatedRowHeight = 44.0;
+	NSString* doneTitle = LocalizedSheetString(nullptr, "Done", "Xong", "完成", "完了", "완료", "Готово", "Terminé", "Fertig", "Listo");
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
-	    initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-	                         target:self
-	                         action:@selector(onDone)];
+	    initWithTitle:doneTitle
+	            style:UIBarButtonItemStyleDone
+	           target:self
+	           action:@selector(onDone)];
 }
 
 - (void)onDone {
@@ -258,9 +291,11 @@ static UIWindow* FindKeyUIWindow() {
 }
 
 - (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
-	if (section == 0) return @"Controls";
-	if (section == 1) return @"Debugger Tools";
-	return @"Session";
+	if (section == 0)
+		return LocalizedSheetString(nullptr, "Controls", "Điều khiển", "控制", "コントロール", "제어", "Управление", "Contrôles", "Steuerung", "Controles");
+	if (section == 1)
+		return LocalizedSheetString(nullptr, "Debugger Tools", "Công cụ gỡ lỗi", "调试工具", "デバッグツール", "디버거 도구", "Инструменты отладки", "Outils de débogage", "Debugger-Werkzeuge", "Herramientas de depuración");
+	return LocalizedSheetString(nullptr, "Session", "Phiên", "会话", "セッション", "세션", "Сеанс", "Session", "Sitzung", "Sesión");
 }
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
@@ -283,17 +318,20 @@ static UIWindow* FindKeyUIWindow() {
 	if (indexPath.section == 0) {
 		if (indexPath.row == 0) {
 			bool paused = casioemu::ios::g_toolCallbacks.isPaused ? casioemu::ios::g_toolCallbacks.isPaused() : false;
-			cell.textLabel.text = paused ? @"Resume Emulation" : @"Pause Emulation";
+			cell.textLabel.text = paused
+			    ? LocalizedSheetString("CodeViewer.Continue", "Resume", "Tiếp tục", "继续运行", "実行を継続", "계속", "Продолжить", "Continuer", "Fortsetzen", "Continuar")
+			    : LocalizedSheetString("CodeViewer.Pause", "Pause", "Tạm dừng", "暂停", "一時停止", "일시 중지", "Пауза", "Pause", "Pause", "Pausa");
 			cell.imageView.image = [UIImage systemImageNamed:(paused ? @"play.fill" : @"pause.fill")];
 		} else if (indexPath.row == 1) {
 			int spd = casioemu::ios::g_toolCallbacks.getSpeedMode ? casioemu::ios::g_toolCallbacks.getSpeedMode() : 0;
-			cell.textLabel.text = (spd == 2) ? @"Speed: 4x" : ((spd == 1) ? @"Speed: 2x" : @"Speed: 1x");
+			NSString* speedLabel = LocalizedSheetString(nullptr, "Speed", "Tốc độ", "速度", "速度", "속도", "Скорость", "Vitesse", "Tempo", "Velocidad");
+			cell.textLabel.text = [NSString stringWithFormat:@"%@: %dx", speedLabel, (spd == 2) ? 4 : ((spd == 1) ? 2 : 1)];
 			cell.imageView.image = [UIImage systemImageNamed:@"hare.fill"];
 		} else if (indexPath.row == 2) {
-			cell.textLabel.text = @"Reset Calculator";
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Reset Calculator", "Đặt lại máy tính", "重置计算器", "電卓をリセット", "계산기 재설정", "Сбросить калькулятор", "Réinitialiser la calculatrice", "Rechner zurücksetzen", "Reiniciar calculadora");
 			cell.imageView.image = [UIImage systemImageNamed:@"arrow.counterclockwise"];
 		} else {
-			cell.textLabel.text = @"Screenshot & Share";
+			cell.textLabel.text = LocalizedSheetString("ScreenshotBtn", "Screenshot", "Chụp màn hình", "截屏", "スクリーンショット", "스크린샷", "Снимок экрана", "Capture d'écran", "Screenshot", "Captura de pantalla");
 			cell.imageView.image = [UIImage systemImageNamed:@"camera.fill"];
 		}
 	} else if (indexPath.section == 1) {
@@ -305,10 +343,10 @@ static UIWindow* FindKeyUIWindow() {
 		}
 	} else {
 		if (indexPath.row == 0) {
-			cell.textLabel.text = @"Close All Windows";
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Close All Windows", "Đóng tất cả cửa sổ", "关闭所有窗口", "すべてのウィンドウを閉じる", "모든 창 닫기", "Закрыть все окна", "Fermer toutes les fenêtres", "Alle Fenster schließen", "Cerrar todas las ventanas");
 			cell.imageView.image = [UIImage systemImageNamed:@"xmark.square"];
 		} else {
-			cell.textLabel.text = @"Return to Model Menu";
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Return to Model Menu", "Quay lại menu chọn máy", "返回机型菜单", "モデルメニューに戻る", "모델 메뉴로 돌아가기", "Вернуться в меню моделей", "Retour au menu des modèles", "Zurück zum Modellmenü", "Volver al menú de modelos");
 			cell.textLabel.textColor = [UIColor systemRedColor];
 			cell.imageView.tintColor = [UIColor systemRedColor];
 			cell.imageView.image = [UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"];
@@ -417,13 +455,33 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 
 			UIView* hostView = keyWindow.rootViewController.view;
 			auto makePill = ^UIVisualEffectView*(NSString* symbolName, SEL action) {
-				UIBlurEffect* blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
-				UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:blur];
+				UIVisualEffect* effect = nil;
+				BOOL useLiquidGlass = NO;
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+				if (@available(iOS 26.0, *)) {
+					UIGlassEffect* glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+					glass.interactive = YES;
+					effect = glass;
+					useLiquidGlass = YES;
+				}
+#endif
+				if (!effect) {
+					effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+				}
+				UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:effect];
 				pill.translatesAutoresizingMaskIntoConstraints = NO;
-				pill.layer.cornerRadius = 18.0;
-				pill.clipsToBounds = YES;
-				pill.layer.borderWidth = 0.5;
-				pill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+				if (useLiquidGlass) {
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+					if (@available(iOS 26.0, *)) {
+						pill.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+					}
+#endif
+				} else {
+					pill.layer.cornerRadius = 18.0;
+					pill.clipsToBounds = YES;
+					pill.layer.borderWidth = 0.5;
+					pill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+				}
 
 				UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
 				btn.translatesAutoresizingMaskIntoConstraints = NO;
