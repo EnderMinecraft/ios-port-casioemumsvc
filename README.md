@@ -27,7 +27,7 @@
 
 - **iOS 14.0+ (`arm64`) IPA** — JIT-less C++ interpreter execution, compatible with **TrollStore** and **LiveContainer** without JIT entitlements.
 - **Native Retina HiDPI & Safe Area Support** — Crisp SVG/PNG calculator skins, LCD rendering, and ImGui debugger UI aligned with iOS notch, Dynamic Island, and home indicator insets.
-- **Mobile Touch Controls** — Tap, long-press (sticky keys / context menus), one-finger drag-to-scroll for model lists and debugger windows, and haptic feedback via `UIImpactFeedbackGenerator`.
+- **Mobile Touch Controls** — Tap, multi-touch button support, one-finger drag-to-scroll for model lists and debugger windows, and haptic feedback via `UIImpactFeedbackGenerator`.
 - **Files App & Document Picker Integration** — Exposes the app's `Documents` folder in the iOS **Files** app (`On My iPhone/iPad > CasioEmuMsvc`) and supports native import/export via `UIDocumentPickerViewController`.
 - **Full Debugger & Tools** — Disassembler, hex/memory viewer, watch window, breakpoints, snapshots, and online model browser.
 
@@ -61,4 +61,3 @@ The output `.ipa` is written to `build-ios/CasioEmuMsvc-iOS-TrollStore-LiveConta
 ## Credits & Upstream
 
 - Upstream project: [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc)
-- Upstream documentation: [English](https://www.google.com/search?q=docs%2FREADME.en.md) · [中文](https://www.google.com/search?q=docs%2FREADME.zh-CN.md) · [Tiếng Việt](https://www.google.com/search?q=docs%2FREADME.vi.md)
