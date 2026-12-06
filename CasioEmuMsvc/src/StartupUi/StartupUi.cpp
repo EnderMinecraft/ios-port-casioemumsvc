@@ -820,7 +820,9 @@ namespace casioemu {
 		bool show_update = false;
 		bool update_result_consumed = false;
 		StartupUi() {
+#ifndef CASIOEMU_IOS
 			update_checker.Start();
+#endif
 			std::ifstream api_settings{"online_api.cfg"};
 			if (api_settings) {
 				std::string value;
@@ -1381,6 +1383,7 @@ namespace casioemu {
 		}
 
 		void Render() {
+#ifndef CASIOEMU_IOS
 			if (update_checker.Ready() && !update_result_consumed) {
 				update_info = update_checker.TakeResult();
 				update_result_consumed = true;
@@ -1434,6 +1437,7 @@ namespace casioemu {
 					ImGui::EndPopup();
 				}
 			}
+#endif
 			auto& io = ImGui::GetIO();
 
 #ifdef CASIOEMU_MOBILE
@@ -1975,22 +1979,38 @@ public:
 	CopyrightWatermark(std::vector<UIWindow*>* windows3) : UIWindow("Copyright Warning"), windows3(windows3) {
 	}
 	void RenderCore() override {
-		ImGui::TextWrapped(startup_copyright_warn);
-		if (ImGui::Button("CopyrightWatermark.Dismiss"_lc))
+		static bool dont_show_again = false;
+		ImGui::Checkbox("Don't show again", &dont_show_again);
+		if (ImGui::Button("CopyrightWatermark.Dismiss"_lc)) {
+			if (dont_show_again) {
+				std::ofstream flag("hide_copyright_warn.flag");
+			}
 			open = false;
+		}
+		ImGui::SameLine();
 		if (ImGui::Button("CopyrightWatermark.Licenses"_lc)) {
 			windows3->push_back(new LicenseWindow());
 		}
 		if (ImGui::Button("CopyrightWatermark.VisitOfficialRepo"_lc)) {
 			SDL_OpenURL("https://github.com/telecomadm1145/CasioEmuMsvc");
 		}
+		ImGui::Separator();
+		ImGui::TextWrapped(startup_copyright_warn);
 	}
 	void Render() override {
 		if (!open)
 			return;
 		auto& io = ImGui::GetIO();
+#ifdef CASIOEMU_IOS
+		float iosTop = 0.0f, iosBottom = 0.0f, iosLeft = 0.0f, iosRight = 0.0f;
+		casioemu::ios::GetSafeAreaInsets(iosTop, iosBottom, iosLeft, iosRight);
+		ImGui::SetNextWindowPos({iosLeft, iosTop}, ImGuiCond_Always);
+		ImGui::SetNextWindowSize({std::max(240.0f, io.DisplaySize.x - iosLeft - iosRight),
+			std::max(240.0f, io.DisplaySize.y - iosTop - iosBottom)}, ImGuiCond_Always);
+#else
 		ImGui::SetNextWindowSize({io.DisplaySize.x, io.DisplaySize.y}, ImGuiCond_Appearing);
 		ImGui::SetNextWindowPos({});
+#endif
 		if (ImGui::Begin(name, &open, flags)) {
 			RenderCore();
 		}
@@ -2096,7 +2116,9 @@ StartupSelection sui_loop() {
 	ThemeManager::Instance().ApplyDefaultTheme();
 	ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w = 1.0f;
 #ifdef CASIOEMU_MOBILE
-	windows2->push_back(new CopyrightWatermark(windows2));
+	if (!std::filesystem::exists("hide_copyright_warn.flag")) {
+		windows2->push_back(new CopyrightWatermark(windows2));
+	}
 #endif
 	ImGui_ImplSDL2_InitForSDLRenderer(window2, renderer2);
 #ifdef CASIOEMU_IOS
