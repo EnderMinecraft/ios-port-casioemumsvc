@@ -425,6 +425,11 @@ int main(int argc, char* argv[]) {
 #endif
 		}
 	});
+#ifdef _WIN32
+	EnableDarkTitleBar(GetSDLWindowHandle(emulator.window));
+#endif
+	SDL_ShowWindow(emulator.window);
+	SDL_RaiseWindow(emulator.window);
 #ifdef DBG
 	if (!no_dbg) {
 		test_gui(&guiCreated, emulator.window, emulator.renderer);
@@ -436,11 +441,6 @@ int main(int argc, char* argv[]) {
 		}
 	}
 #endif
-#ifdef _WIN32
-	EnableDarkTitleBar(GetSDLWindowHandle(emulator.window));
-#endif
-	SDL_ShowWindow(emulator.window);
-	SDL_RaiseWindow(emulator.window);
 
 #if defined(_WIN32) || defined(__ANDROID__)
 	LoadPlugins();
