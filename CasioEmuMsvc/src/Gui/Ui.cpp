@@ -551,17 +551,14 @@ void CleanupWebDebuggerGuiWindows() {
 		delete win;
 	}
 	windows.clear();
-	g_labels.clear();
-	g_overlay_selected_window = nullptr;
-	g_overlay_combo_open = false;
-	g_overlay_combo_just_opened = false;
-	injector = nullptr;
-	membp = nullptr;
-	top_bar_size = 0;
 	code_viewer = nullptr;
 	injector = nullptr;
 	membp = nullptr;
 	g_labels.clear();
+	g_overlay_selected_window = nullptr;
+	g_overlay_combo_open = false;
+	g_overlay_combo_just_opened = false;
+	top_bar_size = 0;
 }
 #endif
 
@@ -675,11 +672,18 @@ void gui_cleanup_session() {
 		delete win;
 	}
 	windows.clear();
+	g_labels.clear();
+	g_overlay_selected_window = nullptr;
+	g_overlay_combo_open = false;
+	g_overlay_combo_just_opened = false;
 	code_viewer = nullptr;
 	snapshot_window = nullptr;
+	injector = nullptr;
+	membp = nullptr;
 	me_mmu = nullptr;
 	m_emu = nullptr;
 	n_ram_buffer = nullptr;
+	top_bar_size = 0;
 
 	ImGui_ImplSDLRenderer2_Shutdown();
 	ImGui_ImplSDL2_Shutdown();
