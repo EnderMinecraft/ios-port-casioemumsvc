@@ -706,6 +706,7 @@ static NSString* LocalizedSheetString(
 @implementation CasioModelEditViewController {
 	casioemu::ios::NativeModelEntry _model;
 	UITextField* _nameField;
+	UITextField* _clockField;
 	UISwitch* _realHwSwitch;
 	UISwitch* _sampleRomSwitch;
 	UISwitch* _newScreenSwitch;
@@ -727,6 +728,32 @@ static NSString* LocalizedSheetString(
 	self.title = LocalizedSheetString(nullptr, "Edit Model", "Sửa máy tính", "编辑机型", "モデル編集", "모델 편집", "Редактировать", "Modifier", "Modell bearbeiten", "Editar modelo");
 	self.tableView.rowHeight = 44.0;
 	self.tableView.estimatedRowHeight = 44.0;
+	self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+
+	_nameField = [[UITextField alloc] init];
+	_nameField.translatesAutoresizingMaskIntoConstraints = NO;
+	_nameField.text = [NSString stringWithUTF8String:_model.name.c_str()] ?: @"";
+	_nameField.clearButtonMode = UITextFieldViewModeWhileEditing;
+	_nameField.returnKeyType = UIReturnKeyDone;
+
+	_clockField = [[UITextField alloc] init];
+	_clockField.translatesAutoresizingMaskIntoConstraints = NO;
+	_clockField.text = (!_model.clockOverrideHz.empty() && _model.clockOverrideHz != "0")
+	    ? ([NSString stringWithUTF8String:_model.clockOverrideHz.c_str()] ?: @"")
+	    : @"";
+	_clockField.placeholder = LocalizedSheetString(nullptr, "Clock Hz (0 = Default)", "Xung nhịp Hz (0 = Mặc định)", "时钟频率 Hz（0 = 默认）", "クロック Hz (0 = デフォルト)", "클럭 Hz (0 = 기본값)", "Частота Гц (0 = по умолч.)", "Horloge Hz (0 = Défaut)", "Takt Hz (0 = Standard)", "Reloj Hz (0 = Predet.)");
+	_clockField.keyboardType = UIKeyboardTypeNumberPad;
+	_clockField.clearButtonMode = UITextFieldViewModeWhileEditing;
+
+	_realHwSwitch = [[UISwitch alloc] init];
+	_realHwSwitch.on = _model.realhw;
+	_sampleRomSwitch = [[UISwitch alloc] init];
+	_sampleRomSwitch.on = _model.isSampleRom;
+	_newScreenSwitch = [[UISwitch alloc] init];
+	_newScreenSwitch.on = _model.enableNewScreen;
+	_legacyKoSwitch = [[UISwitch alloc] init];
+	_legacyKoSwitch.on = _model.legacyKo;
+
 	NSString* cancelTitle = LocalizedSheetString(nullptr, "Cancel", "Hủy", "取消", "キャンセル", "취소", "Отмена", "Annuler", "Abbrechen", "Cancelar");
 	NSString* saveTitle = LocalizedSheetString(nullptr, "Save", "Lưu", "保存", "保存", "저장", "Сохранить", "Enregistrer", "Speichern", "Guardar");
 	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:cancelTitle style:UIBarButtonItemStylePlain target:self action:@selector(onCancel)];
@@ -738,8 +765,11 @@ static NSString* LocalizedSheetString(
 }
 
 - (void)onSave {
-	NSString* newName = _nameField.text ?: @"";
+	[self.view endEditing:YES];
+	NSString* newName = [_nameField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
 	if (newName.length == 0) return;
+	NSString* clockStr = [_clockField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+	std::string clockHz = (clockStr.length > 0) ? std::string([clockStr UTF8String]) : "";
 	if (casioemu::ios::g_browserCallbacks.editModel) {
 		std::string err;
 		BOOL ok = casioemu::ios::g_browserCallbacks.editModel(
@@ -749,6 +779,7 @@ static NSString* LocalizedSheetString(
 		    _sampleRomSwitch.isOn,
 		    _newScreenSwitch.isOn,
 		    _legacyKoSwitch.isOn,
+		    clockHz,
 		    err);
 		if (!ok) {
 			UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Error"
@@ -764,26 +795,32 @@ static NSString* LocalizedSheetString(
 	}];
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView { return 2; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView { return 3; }
 
 - (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
 	if (section == 0)
 		return LocalizedSheetString(nullptr, "Name", "Tên", "名称", "名前", "이름", "Название", "Nom", "Name", "Nombre");
+	if (section == 1)
+		return LocalizedSheetString(nullptr, "Clock Speed Override (Hz)", "Ép xung (Hz)", "时钟频率覆盖 (Hz)", "クロック周波数 (Hz)", "클럭 속도 오버라이드 (Hz)", "Частота (Гц)", "Fréquence d'horloge (Hz)", "Taktrate (Hz)", "Velocidad de reloj (Hz)");
 	return LocalizedSheetString(nullptr, "Options", "Tùy chọn", "选项", "オプション", "옵션", "Параметры", "Options", "Optionen", "Opciones");
 }
 
+- (NSString*)tableView:(UITableView*)tableView titleForFooterInSection:(NSInteger)section {
+	if (section == 1)
+		return LocalizedSheetString(nullptr, "Leave empty or 0 to use the hardware default clock.", "Để trống hoặc 0 để dùng xung nhịp mặc định.", "留空或填 0 将使用默认硬件时钟。", "空欄または 0 でデフォルトクロックを使用します。", "비워 두거나 0이면 기본 클럭을 사용합니다.", "Оставьте пустым или 0 для частоты по умолчанию.", "Laissez vide ou 0 pour la fréquence par défaut.", "Leer lassen oder 0 für Standardtakt.", "Déjalo vacío o 0 para usar el reloj predeterminado.");
+	return nil;
+}
+
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
-	return (section == 0) ? 1 : 4;
+	if (section == 0 || section == 1) return 1;
+	return 4;
 }
 
 - (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
 	UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
 	cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	if (indexPath.section == 0) {
-		_nameField = [[UITextField alloc] init];
-		_nameField.translatesAutoresizingMaskIntoConstraints = NO;
-		_nameField.text = [NSString stringWithUTF8String:_model.name.c_str()] ?: @"";
-		_nameField.clearButtonMode = UITextFieldViewModeWhileEditing;
+		[_nameField removeFromSuperview];
 		[cell.contentView addSubview:_nameField];
 		[NSLayoutConstraint activateConstraints:@[
 			[_nameField.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
@@ -791,26 +828,29 @@ static NSString* LocalizedSheetString(
 			[_nameField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
 			[_nameField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor]
 		]];
+	} else if (indexPath.section == 1) {
+		[_clockField removeFromSuperview];
+		[cell.contentView addSubview:_clockField];
+		[NSLayoutConstraint activateConstraints:@[
+			[_clockField.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+			[_clockField.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+			[_clockField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
+			[_clockField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor]
+		]];
 	} else {
-		UISwitch* sw = [[UISwitch alloc] init];
 		if (indexPath.row == 0) {
 			cell.textLabel.text = LocalizedSheetString(nullptr, "Real Hardware", "Máy thật", "真机 ROM", "実機 ROM", "실기 ROM", "Реальное железо", "Matériel réel", "Echte Hardware", "Hardware real");
-			sw.on = _model.realhw;
-			_realHwSwitch = sw;
+			cell.accessoryView = _realHwSwitch;
 		} else if (indexPath.row == 1) {
 			cell.textLabel.text = @"Sample ROM";
-			sw.on = _model.isSampleRom;
-			_sampleRomSwitch = sw;
+			cell.accessoryView = _sampleRomSwitch;
 		} else if (indexPath.row == 2) {
 			cell.textLabel.text = @"New Render Method";
-			sw.on = _model.enableNewScreen;
-			_newScreenSwitch = sw;
+			cell.accessoryView = _newScreenSwitch;
 		} else {
 			cell.textLabel.text = @"Legacy KO";
-			sw.on = _model.legacyKo;
-			_legacyKoSwitch = sw;
+			cell.accessoryView = _legacyKoSwitch;
 		}
-		cell.accessoryView = sw;
 	}
 	return cell;
 }
@@ -986,6 +1026,12 @@ static NSString* LocalizedSheetString(
 	            style:UIBarButtonItemStylePlain
 	           target:self
 	           action:@selector(onTapSettings)];
+	UIBarButtonItem* onlineBtn = [[UIBarButtonItem alloc]
+	    initWithImage:[UIImage systemImageNamed:@"icloud.and.arrow.down"]
+	            style:UIBarButtonItemStylePlain
+	           target:self
+	           action:@selector(onTapOnline)];
+	self.navigationItem.leftBarButtonItem = onlineBtn;
 	self.navigationItem.rightBarButtonItems = @[addBtn, settingsBtn];
 
 	auto& settings = ThemeManager::Instance().Settings();
@@ -1057,6 +1103,12 @@ static NSString* LocalizedSheetString(
 
 - (void)onFilterChanged:(UISegmentedControl*)sender {
 	[self applyFilter];
+}
+
+- (void)onTapOnline {
+	if (casioemu::ios::g_browserCallbacks.openOnlineMode) {
+		casioemu::ios::g_browserCallbacks.openOnlineMode();
+	}
 }
 
 - (void)onTapImport {
@@ -1522,12 +1574,14 @@ void PromptPassword(const std::string& title, const std::string& message, std::f
 	}
 }
 
-void HideNativeModelBrowser() {
+void HideNativeModelBrowser(bool withSlideTransition) {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			BeginScreenTransitionOverlay(YES);
+			if (withSlideTransition) {
+				BeginScreenTransitionOverlay(YES);
+			}
 			if (g_browserNavController) {
-				[g_browserNavController dismissViewControllerAnimated:NO completion:nil];
+				[g_browserNavController dismissViewControllerAnimated:!withSlideTransition completion:nil];
 				g_browserNavController = nil;
 			}
 		});
