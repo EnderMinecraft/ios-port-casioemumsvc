@@ -783,6 +783,7 @@ namespace casioemu {
 			std::string checksum2;
 			std::string sum_good;
 			std::string interface_image_path;
+			std::string clock_override_hz;
 			bool realhw;
 			bool is_sample_rom = false;
 			bool enable_new_screen = false;
@@ -881,6 +882,7 @@ namespace casioemu {
 							mod.is_sample_rom = mi.is_sample_rom;
 							mod.enable_new_screen = mi.enable_new_screen;
 							mod.legacy_ko = mi.legacy_ko;
+							if (auto it = mi.extra.find("clock_override_hz"); it != mi.extra.end()) mod.clock_override_hz = it->second;
 							if (!mi.interface_path.empty()) {
 								std::filesystem::path ifacePath = dir.path() / mi.interface_path;
 								if (std::filesystem::exists(ifacePath, ec)) {
@@ -1286,8 +1288,13 @@ namespace casioemu {
 			if (!ImGui::BeginPopupModal("StartupUI.OnlineModels"_lc, nullptr,
 				ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
 				ImGui::PopStyleColor();
+				if (ios_online_active && ios_online_was_open) {
+					ios_online_active = false;
+					ios_online_was_open = false;
+				}
 				return;
 			}
+			ios_online_was_open = true;
 			if (close_online_popup_requested) {
 				close_online_popup_requested = false;
 				ImGui::CloseCurrentPopup();
@@ -2201,8 +2208,8 @@ StartupSelection sui_loop() {
 	auto frame_event = SDL_RegisterEvents(1);
 #ifdef CASIOEMU_IOS
 	bool was_loading_models = ui.loading;
+	casioemu::ios::NativeModelBrowserCallbacks bcb;
 	{
-		casioemu::ios::NativeModelBrowserCallbacks bcb;
 		bcb.getModels = [&ui]() -> std::vector<casioemu::ios::NativeModelEntry> {
 			std::vector<casioemu::ios::NativeModelEntry> out;
 			if (ui.loading) return out;
@@ -2221,6 +2228,7 @@ StartupSelection sui_loop() {
 				e.isSampleRom = m.is_sample_rom;
 				e.enableNewScreen = m.enable_new_screen;
 				e.legacyKo = m.legacy_ko;
+				e.clockOverrideHz = m.clock_override_hz;
 				out.push_back(std::move(e));
 			}
 			return out;
@@ -2274,7 +2282,17 @@ StartupSelection sui_loop() {
 				}
 			});
 		};
-		bcb.editModel = [&ui](const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, std::string& outError) -> bool {
+		bcb.openOnlineMode = [&ui, frame_event]() {
+			casioemu::ios::HideNativeModelBrowser(false);
+			ui.ios_online_active = true;
+			ui.ios_online_was_open = false;
+			ui.show_online_popup = true;
+			SDL_Event se{};
+			se.type = frame_event;
+			if (window2) se.user.windowID = SDL_GetWindowID(window2);
+			SDL_PushEvent(&se);
+		};
+		bcb.editModel = [&ui](const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, const std::string& clockOverrideHz, std::string& outError) -> bool {
 			try {
 				casioemu::ModelInfo mi{};
 				if (!casioemu::LoadModelInfoFromFolder(path, mi, nullptr, &outError)) {
@@ -2285,7 +2303,29 @@ StartupSelection sui_loop() {
 				mi.is_sample_rom = sampleRom;
 				mi.enable_new_screen = newScreen;
 				mi.legacy_ko = legacyKo;
+				std::string cleanClock;
+				if (!clockOverrideHz.empty()) {
+					unsigned long long hz = std::stoull(clockOverrideHz);
+					if (hz > 0) cleanClock = std::to_string(hz);
+				}
+				if (!cleanClock.empty()) {
+					mi.extra["clock_override_hz"] = cleanClock;
+				} else {
+					mi.extra.erase("clock_override_hz");
+				}
 				casioemu::SaveModelInfoJson(path, mi);
+				std::error_code ec;
+				std::filesystem::remove(std::filesystem::path(path) / "config.bin", ec);
+				for (auto& m : ui.models) {
+					if (m.path.string() == path) {
+						m.name = newName;
+						m.realhw = realHw;
+						m.is_sample_rom = sampleRom;
+						m.enable_new_screen = newScreen;
+						m.legacy_ko = legacyKo;
+						m.clock_override_hz = cleanClock;
+					}
+				}
 				if (!ui.loading) ui.Reload();
 				return true;
 			} catch (const std::exception& e) {
@@ -2480,6 +2520,11 @@ StartupSelection sui_loop() {
 		DiscordRPC::Update();
 		ThemeManager::Instance().ProcessFontRebuild();
 #ifdef CASIOEMU_IOS
+		static bool was_ios_online_active = false;
+		if (was_ios_online_active && !ui.ios_online_active && ui.selected_path.empty()) {
+			casioemu::ios::ShowNativeModelBrowser(bcb);
+		}
+		was_ios_online_active = ui.ios_online_active;
 		if (was_loading_models && !ui.loading) {
 			casioemu::ios::RefreshNativeModelBrowser();
 		}
@@ -2490,7 +2535,7 @@ StartupSelection sui_loop() {
 		}
 	}
 #ifdef CASIOEMU_IOS
-	casioemu::ios::HideNativeModelBrowser();
+	casioemu::ios::HideNativeModelBrowser(!ui.selected_path.empty());
 #endif
 	exited = true;
 	if (t3.joinable()) {
