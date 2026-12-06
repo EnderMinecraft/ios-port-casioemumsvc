@@ -2175,6 +2175,72 @@ StartupSelection sui_loop() {
 	ThemeManager::Instance().RequestFontRebuild();
 	ThemeManager::Instance().ProcessFontRebuild();
 	auto frame_event = SDL_RegisterEvents(1);
+#ifdef CASIOEMU_IOS
+	bool was_loading_models = ui.loading;
+	{
+		casioemu::ios::NativeModelBrowserCallbacks bcb;
+		bcb.getModels = [&ui]() -> std::vector<casioemu::ios::NativeModelEntry> {
+			std::vector<casioemu::ios::NativeModelEntry> out;
+			if (ui.loading) return out;
+			out.reserve(ui.models.size());
+			for (const auto& m : ui.models) {
+				casioemu::ios::NativeModelEntry e;
+				e.path = m.path.string();
+				e.name = m.name;
+				e.version = m.version;
+				e.type = m.type;
+				e.id = m.id;
+				e.checksum = m.checksum;
+				e.realhw = m.realhw;
+				e.isRecent = std::find(ui.recently_used.begin(), ui.recently_used.end(), e.path) != ui.recently_used.end();
+				out.push_back(std::move(e));
+			}
+			return out;
+		};
+		bcb.launchModel = [&ui, frame_event, window2](const std::string& path) {
+			ui.selected_path = path;
+			auto iter = std::find(ui.recently_used.begin(), ui.recently_used.end(), path);
+			if (iter != ui.recently_used.end())
+				ui.recently_used.erase(iter);
+			ui.recently_used.insert(ui.recently_used.begin(), path);
+			if (ui.recently_used.size() > 5)
+				ui.recently_used.resize(5);
+			SDL_Event se{};
+			se.type = frame_event;
+			if (window2) se.user.windowID = SDL_GetWindowID(window2);
+			SDL_PushEvent(&se);
+		};
+		bcb.reloadModels = [&ui]() {
+			if (!ui.loading) ui.Reload();
+		};
+		bcb.importModel = [&ui]() {
+			SystemDialogs::OpenFileDialog([&ui](std::filesystem::path f) {
+				try {
+					std::ifstream ifs{f, std::ios::binary};
+					if (!ifs) throw std::runtime_error("Cannot open selected file.");
+					RomPackage rp;
+					rp.Load(ifs);
+					std::string filename = f.stem().string();
+					std::string unique_dirname = ui.create_unique_directory(filename);
+					rp.ExtractTo("./models/" + unique_dirname);
+					ui.Reload();
+				} catch (const std::exception& e) {
+					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
+				}
+			});
+		};
+		bcb.deleteModel = [&ui](const std::string& path) -> bool {
+			std::error_code ec;
+			std::filesystem::remove_all(path, ec);
+			ui.recently_used.erase(
+			    std::remove(ui.recently_used.begin(), ui.recently_used.end(), path),
+			    ui.recently_used.end());
+			if (!ui.loading) ui.Reload();
+			return !ec;
+		};
+		casioemu::ios::ShowNativeModelBrowser(bcb);
+	}
+#endif
 	std::atomic<bool> exited = {false};
 	std::thread t3([&]() {
 		SDL_Event se{};
@@ -2323,10 +2389,19 @@ StartupSelection sui_loop() {
 		}
 		DiscordRPC::Update();
 		ThemeManager::Instance().ProcessFontRebuild();
+#ifdef CASIOEMU_IOS
+		if (was_loading_models && !ui.loading) {
+			casioemu::ios::RefreshNativeModelBrowser();
+		}
+		was_loading_models = ui.loading;
+#endif
 		if (!ui.selected_path.empty()) {
 			done = true;
 		}
 	}
+#ifdef CASIOEMU_IOS
+	casioemu::ios::HideNativeModelBrowser();
+#endif
 	exited = true;
 	if (t3.joinable()) {
 		t3.join();

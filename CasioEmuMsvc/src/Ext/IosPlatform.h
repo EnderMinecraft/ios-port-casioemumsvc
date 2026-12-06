@@ -29,4 +29,27 @@ namespace casioemu::ios {
 	std::string GetSystemCJKFontPath(const std::string& preference);
 	void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks);
 	void HideNativeToolPill();
+
+	struct NativeModelEntry {
+		std::string path;
+		std::string name;
+		std::string version;
+		std::string type;
+		std::string id;
+		std::string checksum;
+		bool realhw = false;
+		bool isRecent = false;
+	};
+
+	struct NativeModelBrowserCallbacks {
+		std::function<std::vector<NativeModelEntry>()> getModels;
+		std::function<void(const std::string& path)> launchModel;
+		std::function<void()> reloadModels;
+		std::function<void()> importModel;
+		std::function<bool(const std::string& path)> deleteModel;
+	};
+
+	void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks);
+	void RefreshNativeModelBrowser();
+	void HideNativeModelBrowser();
 }

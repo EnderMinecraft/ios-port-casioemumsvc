@@ -4,6 +4,10 @@
 
 #include "IosPlatform.h"
 #include "Localization.h"
+#include "ThemeManager.h"
+#include "vibration.h"
+#include <filesystem>
+#include <fstream>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <CoreText/CoreText.h>
@@ -223,6 +227,8 @@ std::string GetSystemCJKFontPath(const std::string& preference) {
 static UIVisualEffectView* g_nativeToolPillContainer = nil;
 static UIVisualEffectView* g_nativeMenuPillContainer = nil;
 static NativeToolMenuCallbacks g_toolCallbacks;
+static casioemu::ios::NativeModelBrowserCallbacks g_browserCallbacks;
+static UINavigationController* g_browserNavController = nil;
 
 static UIWindow* FindKeyUIWindow() {
 	for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
@@ -406,6 +412,453 @@ static NSString* LocalizedSheetString(
 
 @end
 
+
+@interface CasioBrowserSettingsViewController : UITableViewController
+@property (nonatomic, copy) void (^onSettingsChanged)(void);
+@end
+
+@implementation CasioBrowserSettingsViewController {
+	NSArray<NSArray<NSString*>*>* _languages;
+}
+
+- (instancetype)init {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		_languages = @[
+			@[@"en_US", @"English"],
+			@[@"zh_CN", @"简体中文"],
+			@[@"ja_JP", @"日本語"],
+			@[@"vi_VN", @"Tiếng Việt"],
+			@[@"ko_KR", @"한국어"],
+			@[@"ru_RU", @"Русский"],
+			@[@"fr_FR", @"Français"],
+			@[@"de_DE", @"Deutsch"],
+			@[@"es_ES", @"Español"]
+		];
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = LocalizedSheetString(nullptr, "Settings", "Cài đặt", "设置", "設定", "설정", "Настройки", "Paramètres", "Einstellungen", "Ajustes");
+	self.tableView.rowHeight = 44.0;
+	self.tableView.estimatedRowHeight = 44.0;
+	NSString* doneTitle = LocalizedSheetString(nullptr, "Done", "Xong", "完成", "完了", "완료", "Готово", "Terminé", "Fertig", "Listo");
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+	    initWithTitle:doneTitle
+	            style:UIBarButtonItemStyleDone
+	           target:self
+	           action:@selector(onDone)];
+}
+
+- (void)onDone {
+	[self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
+	return 3;
+}
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+	if (section == 0)
+		return LocalizedSheetString(nullptr, "Appearance", "Giao diện", "外观", "外観", "화면 모드", "Оформление", "Apparence", "Erscheinungsbild", "Apariencia");
+	if (section == 1)
+		return LocalizedSheetString(nullptr, "General", "Chung", "通用", "一般", "일반", "Основные", "Général", "Allgemein", "General");
+	return LocalizedSheetString(nullptr, "Language", "Ngôn ngữ", "语言", "言語", "언어", "Язык", "Langue", "Sprache", "Idioma");
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	if (section == 0) return 3;
+	if (section == 1) return 1;
+	return static_cast<NSInteger>(_languages.count);
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	static NSString* cellId = @"CasioBrowserSettingsCell";
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:cellId];
+	if (!cell) {
+		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cellId];
+	}
+	cell.accessoryType = UITableViewCellAccessoryNone;
+	cell.accessoryView = nil;
+	cell.imageView.image = nil;
+	auto& tm = ThemeManager::Instance();
+	auto& settings = tm.Settings();
+
+	if (indexPath.section == 0) {
+		if (indexPath.row == 0) {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Adaptive (System)", "Tự động (Hệ thống)", "跟随系统", "システムに合わせる", "시스템 설정 따름", "Как в системе", "Automatique (Système)", "Systemstandard", "Automático (Sistema)");
+			cell.accessoryType = settings.followSystemTheme ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		} else if (indexPath.row == 1) {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Light Mode", "Chế độ sáng", "浅色模式", "ライトモード", "라이트 모드", "Светлая тема", "Mode clair", "Heller Modus", "Modo claro");
+			cell.accessoryType = (!settings.followSystemTheme && !settings.isDarkMode) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		} else {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Dark Mode", "Chế độ tối", "深色模式", "ダークモード", "다크 모드", "Тёмная тема", "Mode sombre", "Dunkler Modus", "Modo oscuro");
+			cell.accessoryType = (!settings.followSystemTheme && settings.isDarkMode) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		}
+	} else if (indexPath.section == 1) {
+		cell.textLabel.text = LocalizedSheetString(nullptr, "Disable Vibration", "Tắt rung", "禁用振动", "振動を無効化", "진동 끄기", "Отключить вибрацию", "Désactiver les vibrations", "Vibration deaktivieren", "Desactivar vibración");
+		UISwitch* sw = [[UISwitch alloc] init];
+		sw.on = setting_DisableVibration;
+		[sw addTarget:self action:@selector(onToggleVibration:) forControlEvents:UIControlEventValueChanged];
+		cell.accessoryView = sw;
+	} else {
+		NSArray<NSString*>* item = _languages[indexPath.row];
+		cell.textLabel.text = item[1];
+		std::string cur = g_local.GetCurrentLanguage();
+		BOOL isCur = (cur == [item[0] UTF8String]);
+		cell.accessoryType = isCur ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	}
+	return cell;
+}
+
+- (void)onToggleVibration:(UISwitch*)sender {
+	setting_DisableVibration = sender.isOn;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	auto& tm = ThemeManager::Instance();
+	auto& settings = tm.Settings();
+	if (indexPath.section == 0) {
+		if (indexPath.row == 0) {
+			settings.followSystemTheme = true;
+			tm.SaveSettings();
+		} else if (indexPath.row == 1) {
+			tm.SetLightMode();
+		} else {
+			tm.SetDarkMode();
+		}
+		if (g_browserNavController) {
+			if (settings.followSystemTheme) {
+				g_browserNavController.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+			} else {
+				g_browserNavController.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+			}
+		}
+		[tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+	} else if (indexPath.section == 2) {
+		NSString* code = _languages[indexPath.row][0];
+		std::string codeStr = [code UTF8String];
+		strncpy(settings.language, codeStr.c_str(), sizeof(settings.language) - 1);
+		settings.language[sizeof(settings.language) - 1] = '\0';
+		g_local.ChangeLanguage(codeStr);
+		tm.RequestFontRebuild();
+		tm.SaveSettings();
+		self.title = LocalizedSheetString(nullptr, "Settings", "Cài đặt", "设置", "設定", "설정", "Настройки", "Paramètres", "Einstellungen", "Ajustes");
+		NSString* doneTitle = LocalizedSheetString(nullptr, "Done", "Xong", "完成", "完了", "완료", "Готово", "Terminé", "Fertig", "Listo");
+		self.navigationItem.rightBarButtonItem.title = doneTitle;
+		[tableView reloadData];
+		if (self.onSettingsChanged) self.onSettingsChanged();
+	}
+}
+
+@end
+
+@interface CasioModelBrowserViewController : UITableViewController <UISearchResultsUpdating>
+- (void)reloadModelList;
+@end
+
+@implementation CasioModelBrowserViewController {
+	std::vector<casioemu::ios::NativeModelEntry> _allModels;
+	std::vector<casioemu::ios::NativeModelEntry> _recentModels;
+	std::vector<casioemu::ios::NativeModelEntry> _filteredModels;
+	UISearchController* _searchController;
+	UISegmentedControl* _filterSegment;
+	UILabel* _emptyLabel;
+	BOOL _checkedCopyright;
+}
+
+- (instancetype)init {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.navigationController.navigationBar.prefersLargeTitles = YES;
+	self.tableView.rowHeight = 60.0;
+	self.tableView.estimatedRowHeight = 60.0;
+
+	_searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
+	_searchController.searchResultsUpdater = self;
+	_searchController.obscuresBackgroundDuringPresentation = NO;
+	self.navigationItem.searchController = _searchController;
+	self.navigationItem.hidesSearchBarWhenScrolling = NO;
+	self.definesPresentationContext = YES;
+
+	UIRefreshControl* refresh = [[UIRefreshControl alloc] init];
+	[refresh addTarget:self action:@selector(onPullRefresh:) forControlEvents:UIControlEventValueChanged];
+	self.refreshControl = refresh;
+
+	_filterSegment = [[UISegmentedControl alloc] initWithItems:@[@"All", @"Real HW", @"Emu"]];
+	_filterSegment.selectedSegmentIndex = 0;
+	[_filterSegment addTarget:self action:@selector(onFilterChanged:) forControlEvents:UIControlEventValueChanged];
+	UIView* headerWrap = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 48)];
+	_filterSegment.translatesAutoresizingMaskIntoConstraints = NO;
+	[headerWrap addSubview:_filterSegment];
+	[NSLayoutConstraint activateConstraints:@[
+		[_filterSegment.leadingAnchor constraintEqualToAnchor:headerWrap.leadingAnchor constant:16.0],
+		[_filterSegment.trailingAnchor constraintEqualToAnchor:headerWrap.trailingAnchor constant:-16.0],
+		[_filterSegment.centerYAnchor constraintEqualToAnchor:headerWrap.centerYAnchor]
+	]];
+	self.tableView.tableHeaderView = headerWrap;
+
+	_emptyLabel = [[UILabel alloc] init];
+	_emptyLabel.textAlignment = NSTextAlignmentCenter;
+	_emptyLabel.numberOfLines = 0;
+	_emptyLabel.textColor = [UIColor secondaryLabelColor];
+	_emptyLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+	self.tableView.backgroundView = _emptyLabel;
+
+	UIBarButtonItem* addBtn = [[UIBarButtonItem alloc]
+	    initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
+	                         target:self
+	                         action:@selector(onTapImport)];
+	UIBarButtonItem* settingsBtn = [[UIBarButtonItem alloc]
+	    initWithImage:[UIImage systemImageNamed:@"gearshape"]
+	            style:UIBarButtonItemStylePlain
+	           target:self
+	           action:@selector(onTapSettings)];
+	self.navigationItem.rightBarButtonItems = @[addBtn, settingsBtn];
+
+	auto& settings = ThemeManager::Instance().Settings();
+	if (settings.followSystemTheme) {
+		self.navigationController.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+	} else {
+		self.navigationController.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+	}
+
+	[self updateLocalizedChrome];
+	[self reloadModelList];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+	[super viewDidAppear:animated];
+	if (!_checkedCopyright) {
+		_checkedCopyright = YES;
+		if (!std::filesystem::exists("hide_copyright_warn.flag")) {
+			NSString* title = LocalizedSheetString(nullptr, "Notice", "Lưu ý", "注意", "お知らせ", "알림", "Уведомление", "Avis", "Hinweis", "Aviso");
+			NSString* msg = LocalizedSheetString(nullptr,
+			    "CasioEmuMsvc is an open-source calculator emulator. Please use only legally dumped ROMs and resources that you own.",
+			    "CasioEmuMsvc là trình giả lập máy tính mã nguồn mở. Vui lòng chỉ sử dụng ROM và tài nguyên hợp pháp mà bạn sở hữu.",
+			    "CasioEmuMsvc 是一款开源计算器模拟器。请仅使用您合法拥有的 ROM 与资源。",
+			    "CasioEmuMsvc はオープンソースの電卓エミュレータです。ご自身が合法的に所有する ROM のみをご利用ください。",
+			    "CasioEmuMsvc는 오픈소스 계산기 에뮬레이터입니다. 합법적으로 소유한 ROM만 사용해 주세요.",
+			    "CasioEmuMsvc — эмулятор с открытым исходным кодом. Используйте только законно полученные ROM.",
+			    "CasioEmuMsvc est un émulateur open source. Utilisez uniquement des ROM que vous possédez légalement.",
+			    "CasioEmuMsvc ist ein Open-Source-Emulator. Bitte verwenden Sie nur rechtmäßig erworbene ROMs.",
+			    "CasioEmuMsvc es un emulador de código abierto. Use solo ROMs que posea legalmente.");
+			UIAlertController* alert = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+			NSString* okTitle = LocalizedSheetString(nullptr, "OK", "Đồng ý", "确定", "OK", "확인", "ОК", "OK", "OK", "Aceptar");
+			NSString* dontShow = LocalizedSheetString(nullptr, "Don't Show Again", "Không hiện lại", "不再显示", "今後表示しない", "다시 표시 안 함", "Больше не показывать", "Ne plus afficher", "Nicht mehr anzeigen", "No volver a mostrar");
+			[alert addAction:[UIAlertAction actionWithTitle:okTitle style:UIAlertActionStyleDefault handler:nil]];
+			[alert addAction:[UIAlertAction actionWithTitle:dontShow style:UIAlertActionStyleCancel handler:^(UIAlertAction* _Nonnull action) {
+				std::ofstream ofs("hide_copyright_warn.flag");
+				if (ofs) ofs << "1";
+			}]];
+			[self presentViewController:alert animated:YES completion:nil];
+		}
+	}
+}
+
+- (void)updateLocalizedChrome {
+	self.title = LocalizedSheetString(nullptr, "Models", "Máy tính", "机型列表", "モデル一覧", "모델 목록", "Модели", "Modèles", "Modelle", "Modelos");
+	_searchController.searchBar.placeholder = LocalizedSheetString(nullptr, "Search models...", "Tìm máy tính...", "搜索机型...", "モデルを検索...", "모델 검색...", "Поиск моделей...", "Rechercher...", "Modelle suchen...", "Buscar modelos...");
+	[_filterSegment setTitle:LocalizedSheetString(nullptr, "All", "Tất cả", "全部", "すべて", "전체", "Все", "Tous", "Alle", "Todos") forSegmentAtIndex:0];
+	[_filterSegment setTitle:LocalizedSheetString(nullptr, "Real HW", "Máy thật", "真机", "実機", "실기", "Реальное", "Matériel", "Echt", "Real") forSegmentAtIndex:1];
+	[_filterSegment setTitle:LocalizedSheetString(nullptr, "Emu", "Giả lập", "模拟", "仮想", "가상", "Эмул.", "Émul.", "Emu", "Emu") forSegmentAtIndex:2];
+	_emptyLabel.text = LocalizedSheetString(nullptr,
+	    "No models found.\nTap + to import a ROM package (.zip).",
+	    "Chưa có máy tính nào.\nNhấn + để nhập gói ROM (.zip).",
+	    "未找到机型。\n点击右上角 + 导入 ROM 包 (.zip)。",
+	    "モデルが見つかりません。\n右上の + から ROM パッケージ (.zip) を読み込んでください。",
+	    "모델을 찾을 수 없습니다.\n오른쪽 위 + 버튼을 눌러 ROM 패키지(.zip)를 가져오세요.",
+	    "Модели не найдены.\nНажмите +, чтобы импортировать ROM (.zip).",
+	    "Aucun modèle trouvé.\nAppuyez sur + pour importer un ROM (.zip).",
+	    "Keine Modelle gefunden.\nTippe auf +, um ein ROM-Paket (.zip) zu importieren.",
+	    "No se encontraron modelos.\nPulsa + para importar un paquete ROM (.zip).");
+}
+
+- (void)onPullRefresh:(UIRefreshControl*)sender {
+	if (casioemu::ios::g_browserCallbacks.reloadModels) {
+		casioemu::ios::g_browserCallbacks.reloadModels();
+	}
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		[sender endRefreshing];
+	});
+}
+
+- (void)onFilterChanged:(UISegmentedControl*)sender {
+	[self applyFilter];
+}
+
+- (void)onTapImport {
+	if (casioemu::ios::g_browserCallbacks.importModel) {
+		casioemu::ios::g_browserCallbacks.importModel();
+	}
+}
+
+- (void)onTapSettings {
+	CasioBrowserSettingsViewController* vc = [[CasioBrowserSettingsViewController alloc] init];
+	__weak CasioModelBrowserViewController* weakSelf = self;
+	vc.onSettingsChanged = ^{
+		CasioModelBrowserViewController* strongSelf = weakSelf;
+		if (strongSelf) {
+			[strongSelf updateLocalizedChrome];
+			[strongSelf.tableView reloadData];
+		}
+	};
+	UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:vc];
+	if (@available(iOS 15.0, *)) {
+		UISheetPresentationController* sheet = nav.sheetPresentationController;
+		if (sheet) {
+			sheet.detents = @[
+				[UISheetPresentationControllerDetent mediumDetent],
+				[UISheetPresentationControllerDetent largeDetent]
+			];
+			sheet.prefersGrabberVisible = YES;
+			sheet.preferredCornerRadius = 20.0;
+		}
+	}
+	[self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)reloadModelList {
+	if (casioemu::ios::g_browserCallbacks.getModels) {
+		_allModels = casioemu::ios::g_browserCallbacks.getModels();
+	} else {
+		_allModels.clear();
+	}
+	[self applyFilter];
+}
+
+- (void)applyFilter {
+	_recentModels.clear();
+	_filteredModels.clear();
+	NSString* q = _searchController.searchBar.text ?: @"";
+	NSString* qLower = [q lowercaseString];
+	BOOL hasQuery = qLower.length > 0;
+	NSInteger seg = _filterSegment.selectedSegmentIndex;
+
+	for (const auto& m : _allModels) {
+		if (seg == 1 && !m.realhw) continue;
+		if (seg == 2 && m.realhw) continue;
+		if (hasQuery) {
+			NSString* hay = [[NSString stringWithFormat:@"%s %s %s %s", m.name.c_str(), m.id.c_str(), m.version.c_str(), m.path.c_str()] lowercaseString];
+			if (![hay containsString:qLower]) continue;
+		}
+		if (m.isRecent && !hasQuery && seg == 0) {
+			_recentModels.push_back(m);
+		}
+		_filteredModels.push_back(m);
+	}
+	_emptyLabel.hidden = !(_recentModels.empty() && _filteredModels.empty());
+	[self.tableView reloadData];
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController*)searchController {
+	[self applyFilter];
+}
+
+- (BOOL)hasRecentSection {
+	return !_recentModels.empty();
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
+	return [self hasRecentSection] ? 2 : 1;
+}
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+	if ([self hasRecentSection] && section == 0) {
+		return LocalizedSheetString(nullptr, "Recently Used", "Gần đây", "最近使用", "最近使用", "최근 사용", "Недавние", "Récents", "Zuletzt verwendet", "Recientes");
+	}
+	return LocalizedSheetString(nullptr, "All Models", "Tất cả máy tính", "所有机型", "すべてのモデル", "모든 모델", "Все модели", "Tous les modèles", "Alle Modelle", "Todos los modelos");
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	if ([self hasRecentSection] && section == 0) {
+		return static_cast<NSInteger>(_recentModels.size());
+	}
+	return static_cast<NSInteger>(_filteredModels.size());
+}
+
+- (const casioemu::ios::NativeModelEntry&)entryForIndexPath:(NSIndexPath*)indexPath {
+	if ([self hasRecentSection] && indexPath.section == 0) {
+		return _recentModels[indexPath.row];
+	}
+	return _filteredModels[indexPath.row];
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	static NSString* cellId = @"CasioModelCell";
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:cellId];
+	if (!cell) {
+		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cellId];
+	}
+	const auto& m = [self entryForIndexPath:indexPath];
+	cell.textLabel.text = [NSString stringWithUTF8String:m.name.c_str()] ?: @"Model";
+	cell.textLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightSemibold];
+
+	NSString* hwTag = m.realhw
+	    ? LocalizedSheetString(nullptr, "Real HW", "Máy thật", "真机", "実機", "실기", "Реальное", "Matériel", "Echt", "Real")
+	    : LocalizedSheetString(nullptr, "Emu", "Giả lập", "模拟", "仮想", "가상", "Эмул.", "Émul.", "Emu", "Emu");
+	NSMutableArray<NSString*>* parts = [NSMutableArray array];
+	if (!m.id.empty()) [parts addObject:[NSString stringWithUTF8String:m.id.c_str()]];
+	if (!m.version.empty()) [parts addObject:[NSString stringWithUTF8String:m.version.c_str()]];
+	[parts addObject:hwTag];
+	cell.detailTextLabel.text = [parts componentsJoinedByString:@" • "];
+	cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+
+	cell.imageView.image = [UIImage systemImageNamed:(m.realhw ? @"cpu" : @"function")];
+	cell.imageView.tintColor = m.realhw ? [UIColor systemOrangeColor] : [UIColor systemBlueColor];
+	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	std::string path = [self entryForIndexPath:indexPath].path;
+	if (casioemu::ios::g_browserCallbacks.launchModel) {
+		casioemu::ios::g_browserCallbacks.launchModel(path);
+	}
+}
+
+- (UISwipeActionsConfiguration*)tableView:(UITableView*)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath*)indexPath {
+	const auto m = [self entryForIndexPath:indexPath];
+	NSString* delTitle = LocalizedSheetString(nullptr, "Delete", "Xóa", "删除", "削除", "삭제", "Удалить", "Supprimer", "Löschen", "Eliminar");
+	__weak CasioModelBrowserViewController* weakSelf = self;
+	UIContextualAction* delAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:delTitle handler:^(UIContextualAction* action, UIView* sourceView, void (^completionHandler)(BOOL)) {
+		NSString* confirmTitle = LocalizedSheetString(nullptr, "Delete Model?", "Xóa máy tính?", "删除机型？", "モデルを削除しますか？", "모델을 삭제할까요?", "Удалить модель?", "Supprimer le modèle ?", "Modell löschen?", "¿Eliminar modelo?");
+		NSString* modelName = [NSString stringWithUTF8String:m.name.c_str()] ?: @"Model";
+		UIAlertController* alert = [UIAlertController alertControllerWithTitle:confirmTitle message:modelName preferredStyle:UIAlertControllerStyleAlert];
+		NSString* cancelTitle = LocalizedSheetString(nullptr, "Cancel", "Hủy", "取消", "キャンセル", "취소", "Отмена", "Annuler", "Abbrechen", "Cancelar");
+		[alert addAction:[UIAlertAction actionWithTitle:cancelTitle style:UIAlertActionStyleCancel handler:^(UIAlertAction* _Nonnull a) {
+			completionHandler(NO);
+		}]];
+		[alert addAction:[UIAlertAction actionWithTitle:delTitle style:UIAlertActionStyleDestructive handler:^(UIAlertAction* _Nonnull a) {
+			if (casioemu::ios::g_browserCallbacks.deleteModel) {
+				casioemu::ios::g_browserCallbacks.deleteModel(m.path);
+			}
+			CasioModelBrowserViewController* strongSelf = weakSelf;
+			if (strongSelf) {
+				[strongSelf reloadModelList];
+			}
+			completionHandler(YES);
+		}]];
+		CasioModelBrowserViewController* strongSelf = weakSelf;
+		if (strongSelf) {
+			[strongSelf presentViewController:alert animated:YES completion:nil];
+		} else {
+			completionHandler(NO);
+		}
+	}];
+	return [UISwipeActionsConfiguration configurationWithActions:@[delAction]];
+}
+
+@end
+
 @interface CasioToolPillTarget : NSObject
 - (void)onTapPill:(id)sender;
 - (void)onTapMenu:(id)sender;
@@ -544,6 +997,55 @@ void HideNativeToolPill() {
 			if (g_nativeMenuPillContainer) {
 				[g_nativeMenuPillContainer removeFromSuperview];
 				g_nativeMenuPillContainer = nil;
+			}
+		});
+	}
+}
+
+
+void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
+	g_browserCallbacks = callbacks;
+	@autoreleasepool {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (g_browserNavController) {
+				[g_browserNavController dismissViewControllerAnimated:NO completion:nil];
+				g_browserNavController = nil;
+			}
+			UIWindow* keyWindow = FindKeyUIWindow();
+			if (!keyWindow || !keyWindow.rootViewController)
+				return;
+			UIViewController* rootVC = keyWindow.rootViewController;
+			while (rootVC.presentedViewController) {
+				rootVC = rootVC.presentedViewController;
+			}
+			CasioModelBrowserViewController* browserVC = [[CasioModelBrowserViewController alloc] init];
+			UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:browserVC];
+			nav.modalPresentationStyle = UIModalPresentationFullScreen;
+			g_browserNavController = nav;
+			[rootVC presentViewController:nav animated:NO completion:nil];
+		});
+	}
+}
+
+void RefreshNativeModelBrowser() {
+	@autoreleasepool {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!g_browserNavController)
+				return;
+			UIViewController* top = g_browserNavController.viewControllers.firstObject;
+			if ([top isKindOfClass:[CasioModelBrowserViewController class]]) {
+				[(CasioModelBrowserViewController*)top reloadModelList];
+			}
+		});
+	}
+}
+
+void HideNativeModelBrowser() {
+	@autoreleasepool {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (g_browserNavController) {
+				[g_browserNavController dismissViewControllerAnimated:YES completion:nil];
+				g_browserNavController = nil;
 			}
 		});
 	}
