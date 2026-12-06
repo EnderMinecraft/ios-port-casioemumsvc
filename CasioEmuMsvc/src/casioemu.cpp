@@ -330,6 +330,9 @@ int main(int argc, char* argv[]) {
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #endif
+#ifdef CASIOEMU_IOS
+	SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
+#endif
 
 	bool no_dbg = !argv_map["no_dbg"].empty();
 	low_perf_ext = !argv_map["low_perf_ext"].empty();
@@ -384,7 +387,7 @@ int main(int argc, char* argv[]) {
 #ifdef __ANDROID__
 			SDL_Delay(40);
 #elif defined(CASIOEMU_IOS)
-			SDL_Delay(16);
+			SDL_Delay(8);
 #else
 			if (ThemeManager::Instance().Settings().lowPerformanceMode || low_perf_ext)
 				SDL_Delay(24);

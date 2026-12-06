@@ -84,7 +84,11 @@ namespace casioemu {
 
 		unsigned int GetTimerInterval(int hardware_id) {
 			const auto* descriptor = FindHardwareDescriptor(static_cast<unsigned short>(hardware_id));
-			return descriptor ? descriptor->timer_interval_ms : 20;
+			unsigned int interval = descriptor ? descriptor->timer_interval_ms : 20;
+#ifdef CASIOEMU_IOS
+			interval = std::min(interval, 10u);
+#endif
+			return interval;
 		}
 
 		bool HasSvgExtension(const std::string& path) {
@@ -541,6 +545,8 @@ namespace casioemu {
 
 			if (scaled_interface_texture)
 				SDL_DestroyTexture(scaled_interface_texture);
+			if (cached_frame_texture)
+				SDL_DestroyTexture(cached_frame_texture);
 			SDL_DestroyTexture(interface_texture);
 			if (interface_surface)
 				SDL_FreeSurface(interface_surface);
@@ -820,10 +826,17 @@ namespace casioemu {
 		const int render_target_w = interface_background.dest.w;
 		const int render_target_h = interface_background.dest.h;
 
-		// create texture `tx` with the same format as `interface_texture`
-		Uint32 format;
-		SDL_QueryTexture(interface_texture, &format, nullptr, nullptr, nullptr);
-		SDL_Texture* tx = SDL_CreateTexture(renderer, format, SDL_TEXTUREACCESS_TARGET, render_target_w, render_target_h);
+		// reuse cached render target texture `tx` with the same format as `interface_texture`
+		if (!cached_frame_texture || cached_frame_w != render_target_w || cached_frame_h != render_target_h) {
+			if (cached_frame_texture)
+				SDL_DestroyTexture(cached_frame_texture);
+			Uint32 format;
+			SDL_QueryTexture(interface_texture, &format, nullptr, nullptr, nullptr);
+			cached_frame_texture = SDL_CreateTexture(renderer, format, SDL_TEXTUREACCESS_TARGET, render_target_w, render_target_h);
+			cached_frame_w = render_target_w;
+			cached_frame_h = render_target_h;
+		}
+		SDL_Texture* tx = cached_frame_texture;
 
 		// render on `tx`
 		SDL_SetRenderTarget(renderer, tx);
@@ -861,7 +874,6 @@ namespace casioemu {
 
 		SDL_RenderCopy(renderer, tx, nullptr, &dest_px);
 		emu_rect = dest_logical;
-		SDL_DestroyTexture(tx);
 		Repaint();
 	}
 

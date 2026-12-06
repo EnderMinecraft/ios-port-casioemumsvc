@@ -47,6 +47,9 @@ namespace casioemu {
 		SDL_Texture* scaled_interface_texture = nullptr;
 		int scaled_interface_texture_w = 0;
 		int scaled_interface_texture_h = 0;
+		SDL_Texture* cached_frame_texture = nullptr;
+		int cached_frame_w = 0;
+		int cached_frame_h = 0;
 		bool interface_is_svg = false;
 		std::string interface_svg_data;
 		unsigned int cycles_per_second;
