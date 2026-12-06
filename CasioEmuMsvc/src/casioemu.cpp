@@ -216,16 +216,23 @@ static bool IsScreenMirrorWindowEvent(const SDL_Event& event) {
 }
 
 #ifdef CASIOEMU_IOS
+static std::atomic<bool> g_ios_in_background{false};
+
 static int SDLCALL AppLifecycleEventWatch(void* userdata, SDL_Event* event) {
 	auto* emu = static_cast<casioemu::Emulator*>(userdata);
 	if (!emu || !event)
 		return 1;
-	if (event->type == SDL_APP_WILLENTERBACKGROUND || event->type == SDL_APP_TERMINATING) {
+	if (event->type == SDL_APP_WILLENTERBACKGROUND) {
+		g_ios_in_background.store(true, std::memory_order_relaxed);
 		emu->FlushPersistentState();
 		ThemeManager::Instance().SaveSettings();
-		if (event->type == SDL_APP_TERMINATING) {
-			emu->Shutdown();
-		}
+	} else if (event->type == SDL_APP_DIDENTERFOREGROUND) {
+		g_ios_in_background.store(false, std::memory_order_relaxed);
+	} else if (event->type == SDL_APP_TERMINATING) {
+		g_ios_in_background.store(true, std::memory_order_relaxed);
+		emu->FlushPersistentState();
+		ThemeManager::Instance().SaveSettings();
+		emu->Shutdown();
 	}
 	return 1;
 }
@@ -348,12 +355,12 @@ int main(int argc, char* argv[]) {
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #endif
-#ifdef CASIOEMU_IOS
-	SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
-#endif
 
 	bool no_dbg = !argv_map["no_dbg"].empty();
 	low_perf_ext = !argv_map["low_perf_ext"].empty();
+#ifdef CASIOEMU_IOS
+	g_ios_in_background.store(false, std::memory_order_relaxed);
+#endif
 	Emulator emulator(argv_map, false, std::move(startup_resources));
 	m_emu = &emulator;
 #ifdef CASIOEMU_IOS
@@ -446,6 +453,11 @@ int main(int argc, char* argv[]) {
 			continue;
 		busy = true;
 		if (event.type == frame_event) {
+#ifdef CASIOEMU_IOS
+			if (g_ios_in_background.load(std::memory_order_relaxed)) {
+				continue;
+			}
+#endif
 			SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 			SDL_RenderClear(renderer);
 			if (bg_txt) {
