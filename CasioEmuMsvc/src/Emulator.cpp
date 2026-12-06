@@ -764,6 +764,9 @@ namespace casioemu {
 			area_y = top_reserve;
 			area_w = std::max(1, win_w - left_reserve - right_reserve);
 			area_h = std::max(1, win_h - top_reserve - bottom_reserve);
+			if (win_w > win_h && (top_bar_size > 0 || HasOpenDebugWindow())) {
+				area_w = std::max(1, static_cast<int>(area_w * 0.36));
+			}
 		}
 #endif
 
@@ -913,6 +916,11 @@ namespace casioemu {
 			tick_thread->join();
 		delete tick_thread;
 		tick_thread = nullptr;
+	}
+
+	void Emulator::FlushPersistentState() {
+		const std::lock_guard execution_lock(access_mx);
+		chipset.FlushPersistentState();
 	}
 
 	void Emulator::Shutdown() {

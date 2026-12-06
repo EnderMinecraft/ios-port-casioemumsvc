@@ -45,6 +45,7 @@ namespace casioemu {
 		void Initialise() override;
 		void Uninitialise() override;
 		void SaveRAMImage();
+		void FlushPersistentState() override { SaveRAMImage(); }
 		void LoadRAMImage();
 
 		void* GetRam() override { return ram_buffer; }

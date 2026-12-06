@@ -141,6 +141,7 @@ namespace casioemu {
 		void HandleMemoryError();
 		void Shutdown();
 		void StopExecution();
+		void FlushPersistentState();
 		void RequestReturnToMenu() { return_to_menu_requested.store(true, std::memory_order_relaxed); }
 		bool ReturnToMenuRequested() const { return return_to_menu_requested.load(std::memory_order_relaxed); }
 		std::atomic<bool> return_to_menu_requested{false};

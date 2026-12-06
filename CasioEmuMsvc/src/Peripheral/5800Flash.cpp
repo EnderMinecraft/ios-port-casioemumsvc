@@ -14,6 +14,7 @@ namespace casioemu {
 	public:
 		MMURegion flash;
 		int flash_mode = 0;
+		SDL_TimerID save_timer_id = 0;
 
 		static Uint32 SaveRamCallback(Uint32 interval, void* param) {
 			static_cast<Flash2*>(param)->SaveFlashData();
@@ -98,12 +99,20 @@ namespace casioemu {
 				emulator);
 
 #ifndef CASIOEMU_DISABLE_RAM_IMAGE
-			SDL_AddTimer(SAVE_INTERVAL_MS, SaveRamCallback, this);
+			save_timer_id = SDL_AddTimer(SAVE_INTERVAL_MS, SaveRamCallback, this);
 #endif
+		}
+
+		void FlushPersistentState() override {
+			SaveFlashData();
 		}
 
 		void Uninitialise() override {
 #ifndef CASIOEMU_DISABLE_RAM_IMAGE
+			if (save_timer_id) {
+				SDL_RemoveTimer(save_timer_id);
+				save_timer_id = 0;
+			}
 			SaveFlashData();
 #endif
 		}

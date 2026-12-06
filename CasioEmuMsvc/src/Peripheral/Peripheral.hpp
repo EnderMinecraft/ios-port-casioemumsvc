@@ -38,6 +38,7 @@ namespace casioemu {
 		virtual void ResetLSCLK() {}
 		virtual void* QueryInterface(const char*) { return 0; }
 		virtual void SaveState(std::ostream&) {}
+		virtual void FlushPersistentState() {}
 		virtual void LoadState(std::istream&) {}
 		virtual ~Peripheral() {}
 	};

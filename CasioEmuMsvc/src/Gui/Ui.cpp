@@ -78,6 +78,13 @@ bool IsPointInOverlayPill(float x, float y) {
 	return g_overlay_collapsed && g_overlay_pill_rect.Contains(ImVec2(x, y));
 }
 
+bool HasOpenDebugWindow() {
+	for (auto* w : windows) {
+		if (w && w->open) return true;
+	}
+	return false;
+}
+
 #ifdef CASIOEMU_CORE_WEB
 SDL_Surface* background = nullptr;
 SDL_Texture* bg_txt = nullptr;

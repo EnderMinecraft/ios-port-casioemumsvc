@@ -215,6 +215,22 @@ static bool IsScreenMirrorWindowEvent(const SDL_Event& event) {
 	return eventWindow && SDL_GetWindowData(eventWindow, SCREEN_MIRROR_WINDOW_DATA_KEY);
 }
 
+#ifdef CASIOEMU_IOS
+static int SDLCALL AppLifecycleEventWatch(void* userdata, SDL_Event* event) {
+	auto* emu = static_cast<casioemu::Emulator*>(userdata);
+	if (!emu || !event)
+		return 1;
+	if (event->type == SDL_APP_WILLENTERBACKGROUND || event->type == SDL_APP_TERMINATING) {
+		emu->FlushPersistentState();
+		ThemeManager::Instance().SaveSettings();
+		if (event->type == SDL_APP_TERMINATING) {
+			emu->Shutdown();
+		}
+	}
+	return 1;
+}
+#endif
+
 int main(int argc, char* argv[]) {
 #ifdef _WIN32
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE);
@@ -340,6 +356,9 @@ int main(int argc, char* argv[]) {
 	low_perf_ext = !argv_map["low_perf_ext"].empty();
 	Emulator emulator(argv_map, false, std::move(startup_resources));
 	m_emu = &emulator;
+#ifdef CASIOEMU_IOS
+	SDL_AddEventWatch(AppLifecycleEventWatch, &emulator);
+#endif
 
 	// static std::atomic<bool> running(true);
 	
@@ -593,6 +612,9 @@ int main(int argc, char* argv[]) {
 		SDL_FreeSurface(background);
 		background = nullptr;
 	}
+#ifdef CASIOEMU_IOS
+	SDL_DelEventWatch(AppLifecycleEventWatch, &emulator);
+#endif
 	emulator.StopExecution();
 	const bool return_to_menu = emulator.ReturnToMenuRequested() && !launched_with_model;
 	if (!no_dbg && guiCreated) {

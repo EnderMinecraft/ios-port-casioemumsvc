@@ -826,6 +826,13 @@ namespace casioemu {
 		mmu.SetupInternals();
 	}
 
+	void Chipset::FlushPersistentState() {
+		for (auto* peripheral : peripherals) {
+			if (peripheral)
+				peripheral->FlushPersistentState();
+		}
+	}
+
 	void Chipset::Reset() {
 		if (t4x) {
 			RaiseEvent(on_reset, *this);

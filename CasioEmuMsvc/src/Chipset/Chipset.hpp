@@ -183,6 +183,7 @@ namespace casioemu {
 		 * See 1.3.7 in the nX-U8 manual.
 		 */
 		void Reset();
+		void FlushPersistentState();
 		void Break();
 		void Halt();
 		void DeepHalt();
