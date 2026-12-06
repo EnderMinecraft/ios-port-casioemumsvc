@@ -416,7 +416,7 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 			}
 
 			UIView* hostView = keyWindow.rootViewController.view;
-			auto makePill = ^(NSString* symbolName, SEL action) -> UIVisualEffectView* {
+			auto makePill = ^UIVisualEffectView*(NSString* symbolName, SEL action) {
 				UIBlurEffect* blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
 				UIVisualEffectView* pill = [[UIVisualEffectView alloc] initWithEffect:blur];
 				pill.translatesAutoresizingMaskIntoConstraints = NO;
