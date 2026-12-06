@@ -23,4 +23,5 @@ namespace casioemu {
 		ModelInfo& model,
 		std::string* error = nullptr);
 	void SaveModelInfoJson(const std::filesystem::path& model_path, const ModelInfo& model);
+	void SaveModelInfoBinCache(const std::filesystem::path& model_path, const ModelInfo& model);
 }
