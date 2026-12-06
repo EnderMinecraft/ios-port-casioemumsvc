@@ -5,6 +5,9 @@
 // 
 
 #include "StartupUi.h"
+#ifdef CASIOEMU_IOS
+static std::string g_pending_open_in_file;
+#endif
 #include "OnlineLoopbackServer.h"
 #include "OnlineModelClient.h"
 #include "OnlineModelPackage.h"
@@ -2071,10 +2074,6 @@ static bool IsPointInStartupScrollableArea(float x, float y) {
 	}
 	return false;
 }
-#endif
-
-#ifdef CASIOEMU_IOS
-static std::string g_pending_open_in_file;
 #endif
 
 void HandleStartupEvent(const SDL_Event& event) {
