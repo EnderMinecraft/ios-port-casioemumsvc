@@ -233,13 +233,19 @@ inline void RebuildFont(float scale = 0.0f) {
 	const char* extended_script_name = nullptr;
 #endif
 
+#ifdef CASIOEMU_IOS
+	io.Fonts->TexDesiredWidth = 4096;
+#endif
+	ImFont* base_font = nullptr;
 	if (!mono_font_path.empty()) {
-		io.Fonts->AddFontFromFileTTF(mono_font_path.c_str(), 15 * scale, &config, io.Fonts->GetGlyphRangesDefault());
-		printf("[Ui][Info] Loaded Monospace Font: %s\n", mono_font_path.c_str());
+		base_font = io.Fonts->AddFontFromFileTTF(mono_font_path.c_str(), 15 * scale, &config, io.Fonts->GetGlyphRangesDefault());
+		if (base_font) {
+			printf("[Ui][Info] Loaded Monospace Font: %s\n", mono_font_path.c_str());
+		}
 	}
-	else {
-		printf("[Ui][Warn] No monospace font found! Falling back to ImGui Default (ProggyClean).\n");
-		// ImGui 自带的默认字体 (ProggyClean) 也是等宽的，是一个安全的最后防线
+	if (!base_font) {
+		printf("[Ui][Warn] No usable font found! Falling back to ImGui Default (ProggyClean).\n");
+		io.Fonts->Clear();
 		io.Fonts->AddFontDefault(&config);
 	}
 
@@ -386,6 +392,11 @@ inline void RebuildFont(float scale = 0.0f) {
 			io.Fonts->AddFontFromFileTTF(cjk_font_path.c_str(), 16 * scale, &merge_config, ranges);
 		}
 	}
-	io.Fonts->Build();
+	if (!io.Fonts->Build()) {
+		printf("[Ui][Warn] Font atlas build failed! Falling back to ImGui Default.\n");
+		io.Fonts->Clear();
+		io.Fonts->AddFontDefault(&config);
+		io.Fonts->Build();
+	}
 #endif
 }
