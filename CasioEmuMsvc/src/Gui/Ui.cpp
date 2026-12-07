@@ -19,6 +19,8 @@
 #include "RendererBackend.h"
 #ifdef CASIOEMU_IOS
 #include "IosPlatform.h"
+static casioemu::ios::NativeToolMenuCallbacks g_iosToolCallbacks;
+static bool g_hasIosToolCallbacks = false;
 #endif
 #include "Theme.h"
 #include "VariableWindow.h"
@@ -243,7 +245,23 @@ static void RenderDebuggerGuiWindows() {
 
 #ifdef SINGLE_WINDOW
 #ifdef CASIOEMU_IOS
-	if (!ThemeManager::Instance().Settings().useClassicUi) {
+	const bool classicUi = ThemeManager::Instance().Settings().useClassicUi;
+	static bool s_initUiMode = false;
+	static bool s_lastClassicUi = false;
+	if (!s_initUiMode) {
+		s_initUiMode = true;
+		s_lastClassicUi = classicUi;
+	} else if (s_lastClassicUi != classicUi) {
+		s_lastClassicUi = classicUi;
+		if (g_hasIosToolCallbacks) {
+			if (classicUi) {
+				casioemu::ios::HideNativeToolPill(false);
+			} else {
+				casioemu::ios::ShowNativeToolPill(g_iosToolCallbacks);
+			}
+		}
+	}
+	if (!classicUi) {
 		// Native UIKit pull-down pill handles emulation controls on iOS; hide ImGui Overlay bar.
 		top_bar_size = 0;
 		g_overlay_pill_rect = ImRect();
@@ -645,6 +663,8 @@ CodeViewer* test_gui(bool* guiCreated, SDL_Window* wnd, SDL_Renderer* rnd) {
 		cb.takeScreenshot = []() {
 			if (m_emu) m_emu->screenshot_requested.store(true);
 		};
+		g_iosToolCallbacks = cb;
+		g_hasIosToolCallbacks = true;
 		if (!ThemeManager::Instance().Settings().useClassicUi) {
 			casioemu::ios::ShowNativeToolPill(cb);
 		}
@@ -788,7 +808,8 @@ namespace UIHelpers {
 
 void gui_cleanup_session() {
 #ifdef CASIOEMU_IOS
-	casioemu::ios::HideNativeToolPill();
+	g_hasIosToolCallbacks = false;
+	casioemu::ios::HideNativeToolPill(true);
 #endif
 #ifndef CASIOEMU_CORE_WEB
 	ClearAllHooks();

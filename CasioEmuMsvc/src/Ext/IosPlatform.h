@@ -28,7 +28,7 @@ namespace casioemu::ios {
 	std::string GetSystemUIFontPath();
 	std::string GetSystemCJKFontPath(const std::string& preference);
 	void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks);
-	void HideNativeToolPill();
+	void HideNativeToolPill(bool withSlideTransition = true);
 
 	struct NativeOnlineModel {
 		std::string id;
@@ -41,6 +41,9 @@ namespace casioemu::ios {
 		bool signedIn = false;
 		bool busy = false;
 		bool authorizing = false;
+		bool debugApiKeyEnabled = false;
+		std::string debugKeyId;
+		std::string debugKeyB64;
 		std::string apiUrl;
 		std::string status;
 		std::vector<NativeOnlineModel> models;
@@ -67,12 +70,14 @@ namespace casioemu::ios {
 		std::function<void(const std::string& path)> launchModel;
 		std::function<void()> reloadModels;
 		std::function<void()> importModel;
+		std::function<void()> importFolder;
 		std::function<bool(const std::string& path)> deleteModel;
 		std::function<NativeOnlineState()> getOnlineState;
 		std::function<void(const std::string& apiUrl)> onlineLogin;
 		std::function<void()> onlineLogout;
 		std::function<void(const std::string& apiUrl)> onlineRefresh;
 		std::function<void(const std::string& modelId)> onlineDownload;
+		std::function<void(const std::string& keyId, const std::string& keyB64)> setDebugOnlineKeys;
 		std::function<bool(const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, const std::string& clockOverrideHz, std::string& outError)> editModel;
 		std::function<bool(const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError)> exportModel;
 	};

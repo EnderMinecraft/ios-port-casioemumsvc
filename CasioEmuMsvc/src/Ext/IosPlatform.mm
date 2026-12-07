@@ -991,6 +991,8 @@ static NSString* LocalizedSheetString(
 	std::vector<casioemu::ios::NativeOnlineModel> _filtered;
 	UISearchController* _searchController;
 	UITextField* _apiField;
+	UITextField* _keyIdField;
+	UITextField* _keyB64Field;
 }
 
 - (instancetype)init {
@@ -1018,6 +1020,20 @@ static NSString* LocalizedSheetString(
 	_apiField.keyboardType = UIKeyboardTypeURL;
 	_apiField.clearButtonMode = UITextFieldViewModeWhileEditing;
 
+	_keyIdField = [[UITextField alloc] init];
+	_keyIdField.translatesAutoresizingMaskIntoConstraints = NO;
+	_keyIdField.placeholder = @"Debug Build Key ID";
+	_keyIdField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	_keyIdField.autocorrectionType = UITextAutocorrectionTypeNo;
+	_keyIdField.clearButtonMode = UITextFieldViewModeWhileEditing;
+
+	_keyB64Field = [[UITextField alloc] init];
+	_keyB64Field.translatesAutoresizingMaskIntoConstraints = NO;
+	_keyB64Field.placeholder = @"Debug Build Key (Base64URL)";
+	_keyB64Field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	_keyB64Field.autocorrectionType = UITextAutocorrectionTypeNo;
+	_keyB64Field.clearButtonMode = UITextFieldViewModeWhileEditing;
+
 	UIRefreshControl* rc = [[UIRefreshControl alloc] init];
 	[rc addTarget:self action:@selector(onRefresh:) forControlEvents:UIControlEventValueChanged];
 	self.refreshControl = rc;
@@ -1034,8 +1050,17 @@ static NSString* LocalizedSheetString(
 	}];
 }
 
+- (void)syncDebugKeys {
+	if (_state.debugApiKeyEnabled && casioemu::ios::g_browserCallbacks.setDebugOnlineKeys) {
+		std::string kid = _keyIdField.text ? std::string([_keyIdField.text UTF8String]) : "";
+		std::string kb64 = _keyB64Field.text ? std::string([_keyB64Field.text UTF8String]) : "";
+		casioemu::ios::g_browserCallbacks.setDebugOnlineKeys(kid, kb64);
+	}
+}
+
 - (void)onRefresh:(UIRefreshControl*)sender {
 	[self.view endEditing:YES];
+	[self syncDebugKeys];
 	std::string api = _apiField.text ? std::string([_apiField.text UTF8String]) : "";
 	if (casioemu::ios::g_browserCallbacks.onlineRefresh) {
 		casioemu::ios::g_browserCallbacks.onlineRefresh(api);
@@ -1051,6 +1076,12 @@ static NSString* LocalizedSheetString(
 	}
 	if (_apiField && (!_apiField.isFirstResponder) && !_state.apiUrl.empty()) {
 		_apiField.text = [NSString stringWithUTF8String:_state.apiUrl.c_str()] ?: @"";
+	}
+	if (_keyIdField && (!_keyIdField.isFirstResponder) && !_state.debugKeyId.empty()) {
+		_keyIdField.text = [NSString stringWithUTF8String:_state.debugKeyId.c_str()] ?: @"";
+	}
+	if (_keyB64Field && (!_keyB64Field.isFirstResponder) && !_state.debugKeyB64.empty()) {
+		_keyB64Field.text = [NSString stringWithUTF8String:_state.debugKeyB64.c_str()] ?: @"";
 	}
 	[self applyFilter];
 }
@@ -1088,13 +1119,17 @@ static NSString* LocalizedSheetString(
 }
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
-	if (section == 0) return _state.signedIn ? 3 : 2;
+	if (section == 0) {
+		NSInteger base = _state.signedIn ? 3 : 2;
+		return _state.debugApiKeyEnabled ? (base + 2) : base;
+	}
 	return _filtered.empty() ? 1 : static_cast<NSInteger>(_filtered.size());
 }
 
 - (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
 	if (indexPath.section == 0) {
 		UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+		NSInteger actionStart = _state.debugApiKeyEnabled ? 3 : 1;
 		if (indexPath.row == 0) {
 			cell.selectionStyle = UITableViewCellSelectionStyleNone;
 			[_apiField removeFromSuperview];
@@ -1105,7 +1140,27 @@ static NSString* LocalizedSheetString(
 				[_apiField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
 				[_apiField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0]
 			]];
-		} else if (indexPath.row == 1) {
+		} else if (_state.debugApiKeyEnabled && indexPath.row == 1) {
+			cell.selectionStyle = UITableViewCellSelectionStyleNone;
+			[_keyIdField removeFromSuperview];
+			[cell.contentView addSubview:_keyIdField];
+			[NSLayoutConstraint activateConstraints:@[
+				[_keyIdField.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+				[_keyIdField.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+				[_keyIdField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
+				[_keyIdField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0]
+			]];
+		} else if (_state.debugApiKeyEnabled && indexPath.row == 2) {
+			cell.selectionStyle = UITableViewCellSelectionStyleNone;
+			[_keyB64Field removeFromSuperview];
+			[cell.contentView addSubview:_keyB64Field];
+			[NSLayoutConstraint activateConstraints:@[
+				[_keyB64Field.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+				[_keyB64Field.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+				[_keyB64Field.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
+				[_keyB64Field.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0]
+			]];
+		} else if (indexPath.row == actionStart) {
 			if (_state.signedIn) {
 				cell.textLabel.text = LocalizedSheetString(nullptr, "Refresh Models", "Tải lại danh sách", "刷新机型列表", "モデル一覧を更新", "모델 목록 새로고침", "Обновить список", "Actualiser", "Aktualisieren", "Actualizar");
 				cell.textLabel.textColor = [UIColor systemBlueColor];
@@ -1161,7 +1216,9 @@ static NSString* LocalizedSheetString(
 	[self.view endEditing:YES];
 	std::string api = _apiField.text ? std::string([_apiField.text UTF8String]) : "";
 	if (indexPath.section == 0) {
-		if (indexPath.row == 1) {
+		[self syncDebugKeys];
+		NSInteger actionStart = _state.debugApiKeyEnabled ? 3 : 1;
+		if (indexPath.row == actionStart) {
 			if (_state.signedIn) {
 				if (casioemu::ios::g_browserCallbacks.onlineRefresh) {
 					casioemu::ios::g_browserCallbacks.onlineRefresh(api);
@@ -1171,7 +1228,7 @@ static NSString* LocalizedSheetString(
 					casioemu::ios::g_browserCallbacks.onlineLogin(api);
 				}
 			}
-		} else if (indexPath.row == 2 && _state.signedIn) {
+		} else if (indexPath.row == actionStart + 1 && _state.signedIn) {
 			if (casioemu::ios::g_browserCallbacks.onlineLogout) {
 				casioemu::ios::g_browserCallbacks.onlineLogout();
 			}
@@ -1243,10 +1300,22 @@ static NSString* LocalizedSheetString(
 	_emptyLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
 	self.tableView.backgroundView = _emptyLabel;
 
+	NSString* pkgTitle = LocalizedSheetString(nullptr, "Import Package (.package)", "Nhập gói (.package)", "导入机型包 (.package)", "パッケージを読み込む", "패키지 가져오기", "Импорт пакета", "Importer un paquet", "Paket importieren", "Importar paquete");
+	NSString* dirTitle = LocalizedSheetString(nullptr, "Import Model Folder", "Nhập thư mục máy tính", "导入机型文件夹", "モデルフォルダを読み込む", "모델 폴더 가져오기", "Импорт папки модели", "Importer un dossier", "Modellordner importieren", "Importar carpeta de modelo");
+	UIAction* pkgAction = [UIAction actionWithTitle:pkgTitle image:[UIImage systemImageNamed:@"doc.badge.plus"] identifier:nil handler:^(UIAction* a) {
+		if (casioemu::ios::g_browserCallbacks.importModel) {
+			casioemu::ios::g_browserCallbacks.importModel();
+		}
+	}];
+	UIAction* dirAction = [UIAction actionWithTitle:dirTitle image:[UIImage systemImageNamed:@"folder.badge.plus"] identifier:nil handler:^(UIAction* a) {
+		if (casioemu::ios::g_browserCallbacks.importFolder) {
+			casioemu::ios::g_browserCallbacks.importFolder();
+		}
+	}];
+	UIMenu* importMenu = [UIMenu menuWithTitle:@"" children:@[pkgAction, dirAction]];
 	UIBarButtonItem* addBtn = [[UIBarButtonItem alloc]
 	    initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
-	                         target:self
-	                         action:@selector(onTapImport)];
+	                           menu:importMenu];
 	UIBarButtonItem* settingsBtn = [[UIBarButtonItem alloc]
 	    initWithImage:[UIImage systemImageNamed:@"gearshape"]
 	            style:UIBarButtonItemStylePlain
@@ -1722,10 +1791,12 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 	}
 }
 
-void HideNativeToolPill() {
+void HideNativeToolPill(bool withSlideTransition) {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			BeginScreenTransitionOverlay(NO);
+			if (withSlideTransition) {
+				BeginScreenTransitionOverlay(NO);
+			}
 			if (g_nativeToolPillContainer) {
 				[g_nativeToolPillContainer removeFromSuperview];
 				g_nativeToolPillContainer = nil;

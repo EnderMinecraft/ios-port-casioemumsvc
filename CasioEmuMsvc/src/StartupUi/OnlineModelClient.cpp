@@ -36,6 +36,8 @@ namespace casioemu {
 	namespace {
 		using json = nlohmann::json;
 		constexpr std::size_t kMaxOnlineResponseSize = 40ull * 1024 * 1024;
+		std::string g_debug_build_key_id;
+		std::string g_debug_build_key_b64;
 
 		struct HttpResponse {
 			unsigned long status{};
@@ -182,10 +184,20 @@ namespace casioemu {
 
 		HttpResponse HttpRequest(const std::string& url, const std::string& body, const std::string& token,
 			const OnlineDeviceIdentity* identity, bool sign_device) {
-			auto encoded_build_key = RestoreBuildKeyBase64Url();
+			std::string active_key_id = CASIOEMU_ONLINE_BUILD_KEY_ID;
+			std::string encoded_build_key;
+#if CASIOEMU_ONLINE_DEBUG_API_KEY
+			if (!g_debug_build_key_id.empty() && !g_debug_build_key_b64.empty()) {
+				active_key_id = g_debug_build_key_id;
+				encoded_build_key = g_debug_build_key_b64;
+			} else
+#endif
+			{
+				encoded_build_key = RestoreBuildKeyBase64Url();
+			}
 			auto build_key = OnlineBase64UrlDecode(encoded_build_key);
 			std::fill(encoded_build_key.begin(), encoded_build_key.end(), '\0');
-			if (std::string(CASIOEMU_ONLINE_BUILD_KEY_ID).empty() || build_key.size() < 32)
+			if (active_key_id.empty() || build_key.size() < 32)
 				throw std::runtime_error("Online API build key is not configured.");
 			const auto timestamp = std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
 				std::chrono::system_clock::now().time_since_epoch()).count());
@@ -207,7 +219,7 @@ namespace casioemu {
 #ifdef __ANDROID__
 			std::vector<std::string> android_headers{
 				"Accept: application/json, application/vnd.webcalcemu.model-encrypted", "Content-Type: application/json",
-				"X-CasioEmu-Key-Id: " + std::string(CASIOEMU_ONLINE_BUILD_KEY_ID), "X-CasioEmu-Timestamp: " + timestamp,
+				"X-CasioEmu-Key-Id: " + active_key_id, "X-CasioEmu-Timestamp: " + timestamp,
 				"X-CasioEmu-Nonce: " + nonce,
 				"X-CasioEmu-Signature: " + OnlineBase64UrlEncode(build_signature.data(), build_signature.size())};
 			if (!token.empty()) android_headers.push_back("Authorization: Bearer " + token);
@@ -222,7 +234,7 @@ namespace casioemu {
 			HttpResponse result;
 			curl_slist* headers = curl_slist_append(nullptr, "Accept: application/json, application/vnd.webcalcemu.model-encrypted");
 			headers = curl_slist_append(headers, "Content-Type: application/json");
-			headers = curl_slist_append(headers, ("X-CasioEmu-Key-Id: " + std::string(CASIOEMU_ONLINE_BUILD_KEY_ID)).c_str());
+			headers = curl_slist_append(headers, ("X-CasioEmu-Key-Id: " + active_key_id).c_str());
 			headers = curl_slist_append(headers, ("X-CasioEmu-Timestamp: " + timestamp).c_str());
 			headers = curl_slist_append(headers, ("X-CasioEmu-Nonce: " + nonce).c_str());
 			headers = curl_slist_append(headers, ("X-CasioEmu-Signature: " + OnlineBase64UrlEncode(build_signature.data(), build_signature.size())).c_str());
@@ -485,5 +497,26 @@ namespace casioemu {
 #else
 		return false;
 #endif
+	}
+
+	bool IsDebugOnlineBuildKeyEnabled() {
+#if CASIOEMU_ONLINE_DEBUG_API_KEY
+		return true;
+#else
+		return false;
+#endif
+	}
+
+	void SetDebugOnlineBuildKey(const std::string& key_id, const std::string& key_b64) {
+		g_debug_build_key_id = key_id;
+		g_debug_build_key_b64 = key_b64;
+	}
+
+	std::string GetDebugOnlineBuildKeyId() {
+		return g_debug_build_key_id;
+	}
+
+	std::string GetDebugOnlineBuildKeyB64() {
+		return g_debug_build_key_b64;
 	}
 }
