@@ -175,17 +175,41 @@ bool IsSystemDarkMode() {
 	}
 }
 
+static bool FontFileHasTrueTypeGlyf(NSString* path) {
+	NSURL* url = [NSURL fileURLWithPath:path];
+	CFArrayRef descs = CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url);
+	if (!descs) return false;
+	bool hasGlyf = false;
+	if (CFArrayGetCount(descs) > 0) {
+		CTFontDescriptorRef desc = (CTFontDescriptorRef)CFArrayGetValueAtIndex(descs, 0);
+		CTFontRef font = CTFontCreateWithFontDescriptor(desc, 15.0, NULL);
+		if (font) {
+			CFDataRef glyf = CTFontCopyTable(font, kCTFontTableGlyf, kCTFontTableOptionNoOptions);
+			if (glyf) {
+				hasGlyf = (CFDataGetLength(glyf) > 0);
+				CFRelease(glyf);
+			}
+			CFRelease(font);
+		}
+	}
+	CFRelease(descs);
+	return hasGlyf;
+}
+
 std::string GetSystemUIFontPath() {
 	@autoreleasepool {
 		NSArray<NSString*>* candidates = @[
 			@"/System/Library/Fonts/Core/SFUI.ttf",
 			@"/System/Library/Fonts/CoreUI/SFUIRegular.ttf",
 			@"/System/Library/Fonts/Core/SFNS.ttf",
+			@"/System/Library/Fonts/Core/HelveticaNeue.ttc",
+			@"/System/Library/Fonts/Core/Helvetica.ttc",
+			@"/System/Library/Fonts/CoreAddition/Arial.ttf",
 			@"/System/Library/Fonts/LanguageSupport/PingFang.ttc"
 		];
 		NSFileManager* fm = [NSFileManager defaultManager];
 		for (NSString* path in candidates) {
-			if ([fm isReadableFileAtPath:path]) {
+			if ([fm isReadableFileAtPath:path] && FontFileHasTrueTypeGlyf(path)) {
 				return std::string([path UTF8String]);
 			}
 		}
