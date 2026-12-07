@@ -44,5 +44,13 @@ namespace casioemu {
 	void SaveOnlineToken(const std::string& api_base, const std::string& token);
 	std::string LoadOnlineToken(const std::string& api_base);
 	void ClearOnlineToken(const std::string& api_base);
+#ifndef CASIOEMU_ONLINE_DEBUG_API_KEY
+#define CASIOEMU_ONLINE_DEBUG_API_KEY 1
+#endif
+
 	bool OnlineTokenPersistenceAvailable();
+	bool IsDebugOnlineBuildKeyEnabled();
+	void SetDebugOnlineBuildKey(const std::string& key_id, const std::string& key_b64);
+	std::string GetDebugOnlineBuildKeyId();
+	std::string GetDebugOnlineBuildKeyB64();
 }
