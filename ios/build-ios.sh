@@ -37,10 +37,10 @@ cmake --build "${BUILD_DIR}" --parallel
 
 APP_PATH="${BUILD_DIR}/CasioEmuMsvc/CasioEmuMsvc.app"
 if [ ! -d "${APP_PATH}" ]; then
-    APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "nX-U8EmuiOS.app" | head -n 1)"
+    APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "CasioEmuMsvc.app" | head -n 1)"
 fi
 if [ -z "${APP_PATH}" ] || [ ! -d "${APP_PATH}" ]; then
-    echo "[iOS Build] ERROR: nX-U8EmuiOS.app not found!"
+    echo "[iOS Build] ERROR: CasioEmuMsvc.app not found!"
     exit 1
 fi
 

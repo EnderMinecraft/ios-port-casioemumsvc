@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>CasioEmuMsvc</string>
+	<string>nX-U8EmuiOS</string>
 	<key>CFBundleExecutable</key>
 	<string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
 	<key>CFBundleIdentifier</key>
@@ -96,7 +96,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>CasioEmuMsvc Model Package</string>
+			<string>nX-U8EmuiOS Model Package</string>
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
@@ -107,8 +107,8 @@
 		</dict>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>CasioEmuMsvc saves calculator screenshots and recordings to your Photos library when you choose Save Image.</string>
+	<string>nX-U8EmuiOS saves calculator screenshots and recordings to your Photos library when you choose Save Image.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>CasioEmuMsvc uses local networking for online model login callbacks.</string>
+	<string>nX-U8EmuiOS uses local networking for online model login callbacks.</string>
 </dict>
 </plist>

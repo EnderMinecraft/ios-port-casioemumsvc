@@ -1436,15 +1436,15 @@ static NSString* LocalizedSheetString(
 		if (!std::filesystem::exists("hide_copyright_warn.flag")) {
 			NSString* title = LocalizedSheetString(nullptr, "Notice", "Lưu ý", "注意", "お知らせ", "알림", "Уведомление", "Avis", "Hinweis", "Aviso");
 			NSString* msg = LocalizedSheetString(nullptr,
-			    "CasioEmuMsvc is an open-source calculator emulator. Please use only legally dumped ROMs and resources that you own.",
-			    "CasioEmuMsvc là trình giả lập máy tính mã nguồn mở. Vui lòng chỉ sử dụng ROM và tài nguyên hợp pháp mà bạn sở hữu.",
-			    "CasioEmuMsvc 是一款开源计算器模拟器。请仅使用您合法拥有的 ROM 与资源。",
-			    "CasioEmuMsvc はオープンソースの電卓エミュレータです。ご自身が合法的に所有する ROM のみをご利用ください。",
-			    "CasioEmuMsvc는 오픈소스 계산기 에뮬레이터입니다. 합법적으로 소유한 ROM만 사용해 주세요.",
-			    "CasioEmuMsvc — эмулятор с открытым исходным кодом. Используйте только законно полученные ROM.",
-			    "CasioEmuMsvc est un émulateur open source. Utilisez uniquement des ROM que vous possédez légalement.",
-			    "CasioEmuMsvc ist ein Open-Source-Emulator. Bitte verwenden Sie nur rechtmäßig erworbene ROMs.",
-			    "CasioEmuMsvc es un emulador de código abierto. Use solo ROMs que posea legalmente.");
+			    "nX-U8EmuiOS is an open-source calculator emulator. Please use only legally dumped ROMs and resources that you own.",
+			    "nX-U8EmuiOS là trình giả lập máy tính mã nguồn mở. Vui lòng chỉ sử dụng ROM và tài nguyên hợp pháp mà bạn sở hữu.",
+			    "nX-U8EmuiOS 是一款开源计算器模拟器。请仅使用您合法拥有的 ROM 与资源。",
+			    "nX-U8EmuiOS はオープンソースの電卓エミュレータです。ご自身が合法的に所有する ROM のみをご利用ください。",
+			    "nX-U8EmuiOS는 오픈소스 계산기 에뮬레이터입니다. 합법적으로 소유한 ROM만 사용해 주세요.",
+			    "nX-U8EmuiOS — эмулятор с открытым исходным кодом. Используйте только законно полученные ROM.",
+			    "nX-U8EmuiOS est un émulateur open source. Utilisez uniquement des ROM que vous possédez légalement.",
+			    "nX-U8EmuiOS ist ein Open-Source-Emulator. Bitte verwenden Sie nur rechtmäßig erworbene ROMs.",
+			    "nX-U8EmuiOS es un emulador de código abierto. Use solo ROMs que posea legalmente.");
 			UIAlertController* alert = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
 			NSString* okTitle = LocalizedSheetString(nullptr, "OK", "Đồng ý", "确定", "OK", "확인", "ОК", "OK", "OK", "Aceptar");
 			NSString* dontShow = LocalizedSheetString(nullptr, "Don't Show Again", "Không hiện lại", "不再显示", "今後表示しない", "다시 표시 안 함", "Больше не показывать", "Ne plus afficher", "Nicht mehr anzeigen", "No volver a mostrar");
