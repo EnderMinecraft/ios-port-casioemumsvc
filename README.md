@@ -68,7 +68,9 @@
 
 1. Launch **nX-U8EmuiOS** once so it initializes its `Documents` directory (`models/`, `locales/`, `screenshots/`, `recordings/`, `imports/`, `exports/`).
 2. Open the iOS **Files** app → **On My iPhone** (or **On My iPad**) → **nX-U8EmuiOS** → **`models/`** and copy your model folders or `.package` files there (or import them from the main menu).
-
+---
+## Setting up your own online server
+- Please refer to: [Setting up your own server](online_server/README.md)
 ---
 ## Tested configuration
 
