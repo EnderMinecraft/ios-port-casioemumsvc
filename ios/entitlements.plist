@@ -6,7 +6,5 @@
 	<string>TEAMID.com.telecomadm1145.casioemumsvc</string>
 	<key>com.apple.developer.team-identifier</key>
 	<string>TEAMID</string>
-	<key>get-task-allow</key>
-	<true/>
 </dict>
 </plist>
