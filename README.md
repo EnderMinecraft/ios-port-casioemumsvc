@@ -71,6 +71,7 @@
 
 ---
 ## Tested configuration
+
 - iPhone 12 - iOS 27.0.1 (Sideload + LiveContainer)
 - iPad 7 - iOS 15.6 (TrollStore)
 - iPhone 12 Pro Max - iOS 16.6.1 (TrollStore)
