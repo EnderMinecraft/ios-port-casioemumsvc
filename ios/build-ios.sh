@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${ROOT_DIR}/build-ios"
 OUT_DIR="${BUILD_DIR}/ipa-out"
-IPA_NAME="CasioEmuMsvc-iOS-TrollStore-LiveContainer.ipa"
+IPA_NAME="nX-U8EmuiOS.ipa"
 
 CMAKE_ARGS=(
     -S "${ROOT_DIR}"
@@ -32,15 +32,15 @@ fi
 echo "[iOS Build] Configuring CMake (Ninja) for iOS 14.0+ (arm64)..."
 cmake "${CMAKE_ARGS[@]}"
 
-echo "[iOS Build] Building CasioEmuMsvc (Release, iphoneos)..."
+echo "[iOS Build] Building nX-U8EmuiOS (Release, iphoneos)..."
 cmake --build "${BUILD_DIR}" --parallel
 
-APP_PATH="${BUILD_DIR}/CasioEmuMsvc/CasioEmuMsvc.app"
+APP_PATH="${BUILD_DIR}/nX-U8EmuiOS/nX-U8EmuiOS.app"
 if [ ! -d "${APP_PATH}" ]; then
-    APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "CasioEmuMsvc.app" | head -n 1)"
+    APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "nX-U8EmuiOS.app" | head -n 1)"
 fi
 if [ -z "${APP_PATH}" ] || [ ! -d "${APP_PATH}" ]; then
-    echo "[iOS Build] ERROR: CasioEmuMsvc.app not found!"
+    echo "[iOS Build] ERROR: nX-U8EmuiOS.app not found!"
     exit 1
 fi
 
@@ -49,14 +49,14 @@ if [ -d "${ROOT_DIR}/ios/icons" ]; then
     cp -f "${ROOT_DIR}/ios/icons/"*.png "${APP_PATH}/" || true
 fi
 mkdir -p "${APP_PATH}/locales"
-cp -f "${ROOT_DIR}/CasioEmuMsvc/locales/"*.lc "${APP_PATH}/locales/" || true
-if [ -f "${ROOT_DIR}/CasioEmuMsvc/roms.db" ]; then
-    cp -f "${ROOT_DIR}/CasioEmuMsvc/roms.db" "${APP_PATH}/roms.db"
+cp -f "${ROOT_DIR}/nX-U8EmuiOS/locales/"*.lc "${APP_PATH}/locales/" || true
+if [ -f "${ROOT_DIR}/nX-U8EmuiOS/roms.db" ]; then
+    cp -f "${ROOT_DIR}/nX-U8EmuiOS/roms.db" "${APP_PATH}/roms.db"
 fi
 
 echo "[iOS Build] Signing app bundle for TrollStore / LiveContainer..."
 if command -v ldid >/dev/null 2>&1; then
-    ldid -S"${ROOT_DIR}/ios/entitlements.plist" "${APP_PATH}/CasioEmuMsvc"
+    ldid -S"${ROOT_DIR}/ios/entitlements.plist" "${APP_PATH}/nX-U8EmuiOS"
 else
     codesign --force --deep --sign - --entitlements "${ROOT_DIR}/ios/entitlements.plist" "${APP_PATH}" || true
 fi
@@ -64,7 +64,7 @@ fi
 echo "[iOS Build] Packaging ${IPA_NAME}..."
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}/Payload"
-cp -R "${APP_PATH}" "${OUT_DIR}/Payload/CasioEmuMsvc.app"
+cp -R "${APP_PATH}" "${OUT_DIR}/Payload/nX-U8EmuiOS.app"
 (cd "${OUT_DIR}" && zip -qr "${BUILD_DIR}/${IPA_NAME}" Payload)
 
 echo "[iOS Build] Done: ${BUILD_DIR}/${IPA_NAME}"
