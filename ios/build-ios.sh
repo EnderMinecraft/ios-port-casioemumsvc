@@ -35,7 +35,7 @@ cmake "${CMAKE_ARGS[@]}"
 echo "[iOS Build] Building nX-U8EmuiOS (Release, iphoneos)..."
 cmake --build "${BUILD_DIR}" --parallel
 
-APP_PATH="${BUILD_DIR}/nX-U8EmuiOS/nX-U8EmuiOS.app"
+APP_PATH="${BUILD_DIR}/CasioEmuMsvc/CasioEmuMsvc.app"
 if [ ! -d "${APP_PATH}" ]; then
     APP_PATH="$(find "${BUILD_DIR}" -maxdepth 4 -type d -name "nX-U8EmuiOS.app" | head -n 1)"
 fi
@@ -49,14 +49,14 @@ if [ -d "${ROOT_DIR}/ios/icons" ]; then
     cp -f "${ROOT_DIR}/ios/icons/"*.png "${APP_PATH}/" || true
 fi
 mkdir -p "${APP_PATH}/locales"
-cp -f "${ROOT_DIR}/nX-U8EmuiOS/locales/"*.lc "${APP_PATH}/locales/" || true
-if [ -f "${ROOT_DIR}/nX-U8EmuiOS/roms.db" ]; then
-    cp -f "${ROOT_DIR}/nX-U8EmuiOS/roms.db" "${APP_PATH}/roms.db"
+cp -f "${ROOT_DIR}/CasioEmuMsvc/locales/"*.lc "${APP_PATH}/locales/" || true
+if [ -f "${ROOT_DIR}/CasioEmuMsvc/roms.db" ]; then
+    cp -f "${ROOT_DIR}/CasioEmuMsvc/roms.db" "${APP_PATH}/roms.db"
 fi
 
 echo "[iOS Build] Signing app bundle for TrollStore / LiveContainer..."
 if command -v ldid >/dev/null 2>&1; then
-    ldid -S"${ROOT_DIR}/ios/entitlements.plist" "${APP_PATH}/nX-U8EmuiOS"
+    ldid -S"${ROOT_DIR}/ios/entitlements.plist" "${APP_PATH}/CasioEmuMsvc"
 else
     codesign --force --deep --sign - --entitlements "${ROOT_DIR}/ios/entitlements.plist" "${APP_PATH}" || true
 fi
