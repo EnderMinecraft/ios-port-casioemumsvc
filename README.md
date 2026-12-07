@@ -25,12 +25,37 @@
 
 ## iOS Port Features
 
-- **iOS 14.0+ (`arm64`) IPA** — JIT-less C++ interpreter execution, compatible with **TrollStore** and **LiveContainer** without JIT entitlements.
-- **Native Retina HiDPI & Safe Area Support** — Crisp SVG/PNG calculator skins, LCD rendering, and ImGui debugger UI aligned with iOS notch, Dynamic Island, and home indicator insets.
-- **Mobile Touch Controls** — Tap, multi-touch button support, one-finger drag-to-scroll for model lists and debugger windows, and haptic feedback via `UIImpactFeedbackGenerator`.
-- **Files App & Document Picker Integration** — Exposes the app's `Documents` folder in the iOS **Files** app (`On My iPhone/iPad > CasioEmuMsvc`) and supports native import/export via `UIDocumentPickerViewController`.
-- **Full Debugger & Tools** — Disassembler, hex/memory viewer, watch window, breakpoints, snapshots, and online model browser.
+### Native iOS Interface
+- **Native Model Browser**: Replaces the startup table with a native iOS list featuring live search, **All / Real HW / Emu** filters, a **Recently Used** section, pull-to-refresh, and swipe-to-delete.
+- **Long-Press Preview & Quick Actions**: Press and hold any model to preview its calculator face and metadata, with quick actions to **Launch**, **Edit**, **Export**, or **Delete**.
+- **Native Tools Sheet & Top-Bar Pills**: Compact **Tools** and **Return to Menu** icon buttons at the top of the screen—using **Liquid Glass** on iOS 26+ (and system blur on iOS 14–25)—opening a native iOS sheet for speed, reset, screenshots, and debugger windows.
+- **Native Online Mode**: Dedicated iOS sheet for browsing, signing in, and downloading models from an online server (with optional debug API key fields).
+- **Classic UI Switch**: Toggle **Use Classic ImGui UI** in Settings anytime to switch between the native iOS UI and the original ImGui interface.
 
+
+| Main Menu | Edit Model | Tools | Preview popup | Online mode |
+| :---: | :---: | :---: | :---: | :---: |
+|<img height="350" alt="Untitled design (2)" src="https://github.com/user-attachments/assets/fae6ce42-f768-4fa2-b468-b30a93ccf056" />|<img height="350" alt="Untitled design (1)" src="https://github.com/user-attachments/assets/d5c08bc0-c260-4c35-bb03-1a467bc3396d" /> |<img height="350" alt="Untitled design (3)" src="https://github.com/user-attachments/assets/38855cc6-2461-44ed-8a6d-0f29c456745a" /> | <img height="350" alt="Untitled design (4)" src="https://github.com/user-attachments/assets/33888497-b1f8-47f0-ad20-d404aeffbfc1" /> | <img height="350" alt="Untitled design (5)" src="https://github.com/user-attachments/assets/18befef5-2286-41bd-882c-936acb8489b0" /> |
+
+
+
+
+### iOS Integration & Workflow
+- **ROM Import & Unencrypted Export**: Import `.package` ROMs from **Files** or **Open In** with a native password prompt for encrypted packages, and export models with an option to **skip encryption** directly to the iOS Share Sheet.
+- **Client-Side Rename & Clock Override**: Rename models and set per-model **Clock Speed Overrides (Hz)** locally without modifying or breaking `config.bin`.
+- **iOS Share Sheet Screenshots**: Capture and share calculator screenshots directly to Photos, Files, or AirDrop.
+- **Background Auto-Save**: Automatically flushes RAM/flash state when switching apps or minimizing.
+
+
+### Input, Display & Compatibility
+- **True Multi-Touch Keypad & Haptic Feedback**: Supports simultaneous key presses (e.g., `SHIFT` + key) with native iOS haptic feedback.
+- **Landscape Split Layout**: Automatically places the calculator on the left and debugger windows on the right in landscape, with unrestricted window resizing and inertial touch scrolling.
+- **Native Fonts & Adaptive Theme**: Uses the iOS system font with CoreText CJK fallback (Chinese, Japanese, Korean), Retina HiDPI scaling, safe-area support, and **Adaptive / Light / Dark** theme syncing.
+- **JIT-less Sideloading**: Built for **iOS 14.0+ (`arm64`)** and packaged as a JIT-less `.ipa` ready for **TrollStore** and **LiveContainer**.
+
+| iPhone | iPad |
+| :---: | :---: |
+|<img height="350" alt="IMG_5403" src="https://github.com/user-attachments/assets/6279e858-cd75-4602-a7a0-de5c6987e857" />|<img height="350" alt="IMG_0159" src="https://github.com/user-attachments/assets/32f695a6-0816-4221-997e-29fb37ef4c28" /> |
 ---
 
 ## Adding Calculator ROMs / Models on iOS
