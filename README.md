@@ -70,7 +70,14 @@
 2. Open the iOS **Files** app → **On My iPhone** (or **On My iPad**) → **nX-U8EmuiOS** → **`models/`** and copy your model folders or `.package` files there (or import them from the main menu).
 
 ---
+## Tested configuration
+- iPhone 12 - iOS 27.0.1 (Sideload + LiveContainer)
+- iPad 7 - iOS 15.6 (TrollStore)
+- iPhone 12 Pro Max - iOS 16.6.1 (TrollStore)
+- iPhone 16e - iOS 27.0.1 (LiveContainer)
+- iPhone 12 Pro Max - iOS 26.6.2 (LiveContainer)
 
+---
 ## Building the `.ipa`
 
 ### GitHub Actions (Recommended)
