@@ -38,6 +38,8 @@ namespace casioemu {
 		constexpr std::size_t kMaxOnlineResponseSize = 40ull * 1024 * 1024;
 		std::string g_debug_build_key_id;
 		std::string g_debug_build_key_b64;
+		std::string g_debug_server_key_id;
+		std::string g_debug_server_public_key_b64;
 
 		struct HttpResponse {
 			unsigned long status{};
@@ -160,7 +162,14 @@ namespace casioemu {
 		}
 
 		void VerifyServerResponse(const HttpResponse& response, const std::string& request_canonical) {
-			const std::string configured_key_id = CASIOEMU_ONLINE_SERVER_KEY_ID;
+			std::string configured_key_id = CASIOEMU_ONLINE_SERVER_KEY_ID;
+			std::string configured_public_key_b64 = CASIOEMU_ONLINE_SERVER_PUBLIC_KEY_B64;
+#if CASIOEMU_ONLINE_DEBUG_API_KEY
+			if (!g_debug_server_key_id.empty() && !g_debug_server_public_key_b64.empty()) {
+				configured_key_id = g_debug_server_key_id;
+				configured_public_key_b64 = g_debug_server_public_key_b64;
+			}
+#endif
 			if (configured_key_id.empty() || response.server_key_id != configured_key_id)
 				throw std::runtime_error("Online API server signing key does not match this build.");
 			if (response.server_timestamp.size() != 10 || !std::all_of(response.server_timestamp.begin(), response.server_timestamp.end(), [](unsigned char ch) { return std::isdigit(ch); }))
@@ -168,7 +177,7 @@ namespace casioemu {
 			const auto server_time = std::stoll(response.server_timestamp);
 			const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 			if (std::llabs(now - server_time) > 300) throw std::runtime_error("Online API response has expired.");
-			const auto public_key = OnlineBase64UrlDecode(CASIOEMU_ONLINE_SERVER_PUBLIC_KEY_B64);
+			const auto public_key = OnlineBase64UrlDecode(configured_public_key_b64);
 			const auto signature = OnlineBase64UrlDecode(response.server_signature);
 			if (public_key.size() != 32 || signature.size() != 64)
 				throw std::runtime_error("Online API server verification key or signature is invalid.");
@@ -518,5 +527,18 @@ namespace casioemu {
 
 	std::string GetDebugOnlineBuildKeyB64() {
 		return g_debug_build_key_b64;
+	}
+
+	void SetDebugOnlineServerKey(const std::string& key_id, const std::string& public_key_b64) {
+		g_debug_server_key_id = key_id;
+		g_debug_server_public_key_b64 = public_key_b64;
+	}
+
+	std::string GetDebugOnlineServerKeyId() {
+		return g_debug_server_key_id;
+	}
+
+	std::string GetDebugOnlineServerPublicKeyB64() {
+		return g_debug_server_public_key_b64;
 	}
 }

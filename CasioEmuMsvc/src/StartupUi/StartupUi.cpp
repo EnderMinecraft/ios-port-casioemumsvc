@@ -2366,6 +2366,8 @@ StartupSelection sui_loop() {
 			st.debugApiKeyEnabled = casioemu::IsDebugOnlineBuildKeyEnabled();
 			st.debugKeyId = casioemu::GetDebugOnlineBuildKeyId();
 			st.debugKeyB64 = casioemu::GetDebugOnlineBuildKeyB64();
+			st.debugServerKeyId = casioemu::GetDebugOnlineServerKeyId();
+			st.debugServerPublicKeyB64 = casioemu::GetDebugOnlineServerPublicKeyB64();
 			st.apiUrl = ui.online_api;
 			st.status = ui.online_status;
 			st.models.reserve(ui.online_models.size());
@@ -2398,8 +2400,9 @@ StartupSelection sui_loop() {
 			ui.BeginLoadOnlineModels();
 			casioemu::ios::RefreshNativeOnlineModels();
 		};
-		bcb.setDebugOnlineKeys = [](const std::string& keyId, const std::string& keyB64) {
+		bcb.setDebugOnlineKeys = [](const std::string& keyId, const std::string& keyB64, const std::string& serverKeyId, const std::string& serverPublicKeyB64) {
 			casioemu::SetDebugOnlineBuildKey(keyId, keyB64);
+			casioemu::SetDebugOnlineServerKey(serverKeyId, serverPublicKeyB64);
 		};
 		bcb.onlineDownload = [&ui](const std::string& modelId) {
 			for (int i = 0; i < static_cast<int>(ui.online_models.size()); ++i) {

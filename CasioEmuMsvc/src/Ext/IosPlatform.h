@@ -44,6 +44,8 @@ namespace casioemu::ios {
 		bool debugApiKeyEnabled = false;
 		std::string debugKeyId;
 		std::string debugKeyB64;
+		std::string debugServerKeyId;
+		std::string debugServerPublicKeyB64;
 		std::string apiUrl;
 		std::string status;
 		std::vector<NativeOnlineModel> models;
@@ -77,7 +79,7 @@ namespace casioemu::ios {
 		std::function<void()> onlineLogout;
 		std::function<void(const std::string& apiUrl)> onlineRefresh;
 		std::function<void(const std::string& modelId)> onlineDownload;
-		std::function<void(const std::string& keyId, const std::string& keyB64)> setDebugOnlineKeys;
+		std::function<void(const std::string& keyId, const std::string& keyB64, const std::string& serverKeyId, const std::string& serverPublicKeyB64)> setDebugOnlineKeys;
 		std::function<bool(const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, const std::string& clockOverrideHz, std::string& outError)> editModel;
 		std::function<bool(const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError)> exportModel;
 	};

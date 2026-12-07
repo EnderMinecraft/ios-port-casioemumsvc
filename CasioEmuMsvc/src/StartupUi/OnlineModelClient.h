@@ -53,4 +53,7 @@ namespace casioemu {
 	void SetDebugOnlineBuildKey(const std::string& key_id, const std::string& key_b64);
 	std::string GetDebugOnlineBuildKeyId();
 	std::string GetDebugOnlineBuildKeyB64();
+	void SetDebugOnlineServerKey(const std::string& key_id, const std::string& public_key_b64);
+	std::string GetDebugOnlineServerKeyId();
+	std::string GetDebugOnlineServerPublicKeyB64();
 }

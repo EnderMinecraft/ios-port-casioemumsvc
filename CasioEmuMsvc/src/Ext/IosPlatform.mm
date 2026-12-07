@@ -1073,6 +1073,8 @@ static NSString* LocalizedSheetString(
 	UITextField* _apiField;
 	UITextField* _keyIdField;
 	UITextField* _keyB64Field;
+	UITextField* _serverKeyIdField;
+	UITextField* _serverPubKeyField;
 }
 
 - (instancetype)init {
@@ -1102,17 +1104,37 @@ static NSString* LocalizedSheetString(
 
 	_keyIdField = [[UITextField alloc] init];
 	_keyIdField.translatesAutoresizingMaskIntoConstraints = NO;
-	_keyIdField.placeholder = @"Debug Build Key ID";
+	_keyIdField.placeholder = @"CASIOEMU_ONLINE_BUILD_KEY_ID";
 	_keyIdField.autocapitalizationType = UITextAutocapitalizationTypeNone;
 	_keyIdField.autocorrectionType = UITextAutocorrectionTypeNo;
 	_keyIdField.clearButtonMode = UITextFieldViewModeWhileEditing;
 
 	_keyB64Field = [[UITextField alloc] init];
 	_keyB64Field.translatesAutoresizingMaskIntoConstraints = NO;
-	_keyB64Field.placeholder = @"Debug Build Key (Base64URL)";
+	_keyB64Field.placeholder = @"CASIOEMU_ONLINE_BUILD_KEY_B64";
 	_keyB64Field.autocapitalizationType = UITextAutocapitalizationTypeNone;
 	_keyB64Field.autocorrectionType = UITextAutocorrectionTypeNo;
 	_keyB64Field.clearButtonMode = UITextFieldViewModeWhileEditing;
+
+	_serverKeyIdField = [[UITextField alloc] init];
+	_serverKeyIdField.translatesAutoresizingMaskIntoConstraints = NO;
+	_serverKeyIdField.placeholder = @"CASIOEMU_ONLINE_SERVER_KEY_ID";
+	_serverKeyIdField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	_serverKeyIdField.autocorrectionType = UITextAutocorrectionTypeNo;
+	_serverKeyIdField.clearButtonMode = UITextFieldViewModeWhileEditing;
+
+	_serverPubKeyField = [[UITextField alloc] init];
+	_serverPubKeyField.translatesAutoresizingMaskIntoConstraints = NO;
+	_serverPubKeyField.placeholder = @"CASIOEMU_ONLINE_SERVER_PUBLIC_KEY_B64";
+	_serverPubKeyField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	_serverPubKeyField.autocorrectionType = UITextAutocorrectionTypeNo;
+	_serverPubKeyField.clearButtonMode = UITextFieldViewModeWhileEditing;
+
+	NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];
+	_keyIdField.text = [defs stringForKey:@"CasioOnlineDebugBuildKeyId"] ?: @"";
+	_keyB64Field.text = [defs stringForKey:@"CasioOnlineDebugBuildKeyB64"] ?: @"";
+	_serverKeyIdField.text = [defs stringForKey:@"CasioOnlineDebugServerKeyId"] ?: @"";
+	_serverPubKeyField.text = [defs stringForKey:@"CasioOnlineDebugServerPubKeyB64"] ?: @"";
 
 	UIRefreshControl* rc = [[UIRefreshControl alloc] init];
 	[rc addTarget:self action:@selector(onRefresh:) forControlEvents:UIControlEventValueChanged];
@@ -1141,9 +1163,20 @@ static NSString* LocalizedSheetString(
 
 - (void)syncDebugKeys {
 	if (_state.debugApiKeyEnabled && casioemu::ios::g_browserCallbacks.setDebugOnlineKeys) {
-		std::string kid = _keyIdField.text ? std::string([_keyIdField.text UTF8String]) : "";
-		std::string kb64 = _keyB64Field.text ? std::string([_keyB64Field.text UTF8String]) : "";
-		casioemu::ios::g_browserCallbacks.setDebugOnlineKeys(kid, kb64);
+		NSString* nsKid = _keyIdField.text ?: @"";
+		NSString* nsKb64 = _keyB64Field.text ?: @"";
+		NSString* nsSkid = _serverKeyIdField.text ?: @"";
+		NSString* nsSpk = _serverPubKeyField.text ?: @"";
+		NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];
+		[defs setObject:nsKid forKey:@"CasioOnlineDebugBuildKeyId"];
+		[defs setObject:nsKb64 forKey:@"CasioOnlineDebugBuildKeyB64"];
+		[defs setObject:nsSkid forKey:@"CasioOnlineDebugServerKeyId"];
+		[defs setObject:nsSpk forKey:@"CasioOnlineDebugServerPubKeyB64"];
+		casioemu::ios::g_browserCallbacks.setDebugOnlineKeys(
+		    std::string([nsKid UTF8String]),
+		    std::string([nsKb64 UTF8String]),
+		    std::string([nsSkid UTF8String]),
+		    std::string([nsSpk UTF8String]));
 	}
 }
 
@@ -1171,6 +1204,12 @@ static NSString* LocalizedSheetString(
 	}
 	if (_keyB64Field && (!_keyB64Field.isFirstResponder) && !_state.debugKeyB64.empty()) {
 		_keyB64Field.text = [NSString stringWithUTF8String:_state.debugKeyB64.c_str()] ?: @"";
+	}
+	if (_serverKeyIdField && (!_serverKeyIdField.isFirstResponder) && !_state.debugServerKeyId.empty()) {
+		_serverKeyIdField.text = [NSString stringWithUTF8String:_state.debugServerKeyId.c_str()] ?: @"";
+	}
+	if (_serverPubKeyField && (!_serverPubKeyField.isFirstResponder) && !_state.debugServerPublicKeyB64.empty()) {
+		_serverPubKeyField.text = [NSString stringWithUTF8String:_state.debugServerPublicKeyB64.c_str()] ?: @"";
 	}
 	[self applyFilter];
 }
@@ -1210,7 +1249,7 @@ static NSString* LocalizedSheetString(
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0) {
 		NSInteger base = _state.signedIn ? 3 : 2;
-		return _state.debugApiKeyEnabled ? (base + 2) : base;
+		return _state.debugApiKeyEnabled ? (base + 4) : base;
 	}
 	return _filtered.empty() ? 1 : static_cast<NSInteger>(_filtered.size());
 }
@@ -1218,7 +1257,7 @@ static NSString* LocalizedSheetString(
 - (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
 	if (indexPath.section == 0) {
 		UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-		NSInteger actionStart = _state.debugApiKeyEnabled ? 3 : 1;
+		NSInteger actionStart = _state.debugApiKeyEnabled ? 5 : 1;
 		if (indexPath.row == 0) {
 			cell.selectionStyle = UITableViewCellSelectionStyleNone;
 			[_apiField removeFromSuperview];
@@ -1248,6 +1287,26 @@ static NSString* LocalizedSheetString(
 				[_keyB64Field.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
 				[_keyB64Field.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
 				[_keyB64Field.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0]
+			]];
+		} else if (_state.debugApiKeyEnabled && indexPath.row == 3) {
+			cell.selectionStyle = UITableViewCellSelectionStyleNone;
+			[_serverKeyIdField removeFromSuperview];
+			[cell.contentView addSubview:_serverKeyIdField];
+			[NSLayoutConstraint activateConstraints:@[
+				[_serverKeyIdField.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+				[_serverKeyIdField.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+				[_serverKeyIdField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
+				[_serverKeyIdField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0]
+			]];
+		} else if (_state.debugApiKeyEnabled && indexPath.row == 4) {
+			cell.selectionStyle = UITableViewCellSelectionStyleNone;
+			[_serverPubKeyField removeFromSuperview];
+			[cell.contentView addSubview:_serverPubKeyField];
+			[NSLayoutConstraint activateConstraints:@[
+				[_serverPubKeyField.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+				[_serverPubKeyField.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+				[_serverPubKeyField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10.0],
+				[_serverPubKeyField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10.0]
 			]];
 		} else if (indexPath.row == actionStart) {
 			if (_state.signedIn) {
@@ -1306,7 +1365,7 @@ static NSString* LocalizedSheetString(
 	std::string api = _apiField.text ? std::string([_apiField.text UTF8String]) : "";
 	if (indexPath.section == 0) {
 		[self syncDebugKeys];
-		NSInteger actionStart = _state.debugApiKeyEnabled ? 3 : 1;
+		NSInteger actionStart = _state.debugApiKeyEnabled ? 5 : 1;
 		if (indexPath.row == actionStart) {
 			if (_state.signedIn) {
 				if (casioemu::ios::g_browserCallbacks.onlineRefresh) {
