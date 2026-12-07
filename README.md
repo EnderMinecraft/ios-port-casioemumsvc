@@ -4,7 +4,7 @@
 
 # nX-U8EmuiOS (CasioEmuMsvc iOS Port)
 
-**An unofficial iOS 14.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators.**
+**An unofficial iOS 14.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) - a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators.**
 
 
 [![License](https://img.shields.io/github/license/EnderMinecraft/ios-port-casioemumsvc)](LICENSE)
@@ -34,7 +34,7 @@
 ### Native iOS Interface
 - **Native Model Browser**: Replaces the startup table with a native iOS list featuring live search, **All / Real HW / Emu** filters, a **Recently Used** section, pull-to-refresh, and swipe-to-delete.
 - **Long-Press Preview & Quick Actions**: Press and hold any model to preview its calculator face and metadata, with quick actions to **Launch**, **Edit**, **Export**, or **Delete**.
-- **Native Tools Sheet & Top-Bar Pills**: Compact **Tools** and **Return to Menu** icon buttons at the top of the screen—using **Liquid Glass** on iOS 26+ (and system blur on iOS 14–18)—opening a native iOS sheet for speed, reset, screenshots, and debugger windows.
+- **Native Tools Sheet & Top-Bar Pills**: Compact **Tools** and **Return to Menu** icon buttons at the top of the screen-using **Liquid Glass** on iOS 26+ (and system blur on iOS 14-18)-opening a native iOS sheet for speed, reset, screenshots, and debugger windows.
 - **Native Online Mode**: Dedicated iOS sheet for browsing, signing in, and downloading models from an online server (with optional debug API key fields).
 - **Classic UI Switch**: Toggle **Use Classic ImGui UI** in Settings anytime to switch between the native iOS UI and the original ImGui interface.
 
