@@ -2661,7 +2661,9 @@ StartupSelection sui_loop() {
 		}
 	}
 #ifdef CASIOEMU_IOS
-	casioemu::ios::HideNativeModelBrowser(!ui.selected_path.empty());
+	if (!ThemeManager::Instance().Settings().useClassicUi) {
+		casioemu::ios::HideNativeModelBrowser(!ui.selected_path.empty());
+	}
 #endif
 	exited = true;
 	if (t3.joinable()) {
