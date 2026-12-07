@@ -1,6 +1,6 @@
 # Private Online Model Server Setup Guide (nX-U8EmuiOS)
 
-Host your own private Online Mode backend on Windows, macOS, or Linux and connect to it securely from your iPhone/iPad using **Tailscale**—with no port forwarding or public exposure.
+Host your own private Online Mode backend on Windows, macOS, or Linux and connect to it securely from your iPhone/iPad using **Tailscale**-with no port forwarding or public exposure.
 
 ---
 
@@ -24,7 +24,7 @@ Run `keygen.py` once to generate your HMAC build key and Ed25519 server signing 
 python keygen.py
 ```
 
-Keep the output open—you will need:
+Keep the output open-you will need:
 - **Public / Build keys** (4 values) for the app (either via GitHub Actions Secrets when building the `.ipa`, or entered directly in the **Online Models** sheet in `nX-U8EmuiOS`)
 - **Private server keys** (`SERVER_PRIVATE_KEY_B64` and `BUILD_KEY_B64`) for `server.py`
 
@@ -72,7 +72,7 @@ uvicorn server:app --host 127.0.0.1 --port 8000
 ---
 
 ## 5. Expose Privately Over HTTPS with Tailscale (Recommended)
-Using **Tailscale Serve** gives your server a private `https://` URL that is only reachable by devices on your Tailscale network—no router port forwarding, no public internet exposure, and valid HTTPS for iOS.
+Using **Tailscale Serve** gives your server a private `https://` URL that is only reachable by devices on your Tailscale network-no router port forwarding, no public internet exposure, and valid HTTPS for iOS.
 
 1. Enable **HTTPS Certificates** in your [Tailscale Admin Console](https://www.google.com/search?q=https%3A%2F%2Flogin.tailscale.com%2Fadmin%2Fdns) (**DNS** → **Enable HTTPS**).
 2. In a second terminal on your server PC, run:
@@ -95,7 +95,7 @@ Using **Tailscale Serve** gives your server a private `https://` URL that is onl
    - `CASIOEMU_ONLINE_SERVER_KEY_ID` (`server-key-1`)
    - `CASIOEMU_ONLINE_SERVER_PUBLIC_KEY_B64`
 5. Tap **Sign In**, approve the device in Safari, and return to the app.
-6. Your converted models will appear under **Available Models**—tap any model to download and run it.
+6. Your converted models will appear under **Available Models**-tap any model to download and run it.
 
 ---
 
