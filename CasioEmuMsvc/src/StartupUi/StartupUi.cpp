@@ -1,6 +1,7 @@
 // ???
 #include <SDL_rect.h>
 #include "ModelConfig.h"
+#include "json.hpp"
 #include "ModelInfo.h"
 // 
 
@@ -2395,7 +2396,13 @@ StartupSelection sui_loop() {
 			casioemu::ios::RefreshNativeOnlineModels();
 		};
 		bcb.onlineDownload = [&ui](const std::string& modelId) {
-			ui.BeginDownloadOnlineModel(modelId);
+			for (int i = 0; i < static_cast<int>(ui.online_models.size()); ++i) {
+				if (ui.online_models[i].id == modelId) {
+					ui.selected_online_model = i;
+					ui.BeginDownloadOnlineModel();
+					break;
+				}
+			}
 			casioemu::ios::RefreshNativeOnlineModels();
 		};
 		bcb.editModel = [&ui](const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, const std::string& clockOverrideHz, std::string& outError) -> bool {
@@ -2473,6 +2480,25 @@ StartupSelection sui_loop() {
 				outError = e.what();
 				return false;
 			}
+		};
+		bcb.importFolder = [&ui]() {
+			SystemDialogs::OpenFolderDialog([&ui](std::filesystem::path srcDir) {
+				try {
+					if (!std::filesystem::exists(srcDir) || !std::filesystem::is_directory(srcDir)) {
+						throw std::runtime_error("Selected path is not a folder.");
+					}
+					std::string folderName = srcDir.filename().string();
+					if (folderName.empty()) folderName = "model";
+					std::string unique_dirname = ui.create_unique_directory(folderName);
+					std::filesystem::path destDir = std::filesystem::path("./models") / unique_dirname;
+					std::filesystem::create_directories(destDir);
+					std::filesystem::copy(srcDir, destDir,
+					    std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+					ui.Reload();
+				} catch (const std::exception& e) {
+					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
+				}
+			});
 		};
 		bcb.deleteModel = [&ui](const std::string& path) -> bool {
 			std::error_code ec;
