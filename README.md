@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="ios/icons/AppIcon60x60@3x.png" width="96" alt="CasioEmuMsvc Logo"/>
+<img src="ios/icons/AppIcon60x60@3x.png" width="96" alt="nX-U8EmuiOS Logo"/>
 
-# CasioEmuMsvc (iOS Port)
+# nX-U8EmuiOS (CasioEmuMsvc iOS Port)
 
 **An unofficial iOS 14.0+ (`arm64`) port of [telecomadm1145/CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) — a high-performance emulator and debugger for Casio nX-U8/100 & nX-U16/100 calculators, packaged for TrollStore and LiveContainer.**
 
@@ -60,15 +60,15 @@
 
 ## Adding Calculator ROMs / Models on iOS
 
-1. Launch **CasioEmuMsvc** once so it initializes its `Documents` directory (`models/`, `locales/`, `screenshots/`, `recordings/`, `imports/`, `exports/`).
-2. Open the iOS **Files** app → **On My iPhone** (or **On My iPad**) → **CasioEmuMsvc** → **`models/`** and copy your model folders or `.package` files there (or import them from the main menu).
+1. Launch **nX-U8EmuiOS** once so it initializes its `Documents` directory (`models/`, `locales/`, `screenshots/`, `recordings/`, `imports/`, `exports/`).
+2. Open the iOS **Files** app → **On My iPhone** (or **On My iPad**) → **nX-U8EmuiOS** → **`models/`** and copy your model folders or `.package` files there (or import them from the main menu).
 
 ---
 
 ## Building the `.ipa`
 
 ### GitHub Actions (Recommended)
-Push to the repository or trigger the **Build iOS IPA** workflow (`.github/workflows/build.yml`). It configures CMake with **Ninja** (`arm64`, iOS 14.0+ SDK, `libcurl` Secure Transport), caches `build-ios`, and uploads `Release-iOS-TrollStore-LiveContainer` (`CasioEmuMsvc-iOS-TrollStore-LiveContainer.ipa`).
+Push to the repository or trigger the **Build iOS IPA** workflow (`.github/workflows/build.yml`). It configures CMake with **Ninja** (`arm64`, iOS 14.0+ SDK, `libcurl` Secure Transport), caches `build-ios`, and uploads `Release-iOS-TrollStore-LiveContainer` (`nX-U8EmuiOS-iOS-TrollStore-LiveContainer.ipa`).
 
 ### Local macOS Build
 Requires Xcode (iOS SDK), CMake, and Ninja (`ldid` or `codesign` for ad-hoc signing):
@@ -79,7 +79,7 @@ chmod +x ios/build-ios.sh
 ./ios/build-ios.sh
 ```
 
-The output `.ipa` is written to `build-ios/CasioEmuMsvc-iOS-TrollStore-LiveContainer.ipa`.
+The output `.ipa` is written to `build-ios/nX-U8EmuiOS-iOS-TrollStore-LiveContainer.ipa`.
 
 ---
 
