@@ -23,7 +23,11 @@
 
 ---
  <a href="sidestore://source?url=https://enderminecraft.github.io/source.json">
- <img width="169" alt="sidestore_badge" src="docs/image/sidestore.png" /></a>
+ <img width="169" alt="sidestore_badge" src="docs/image/sidestore.png" />
+ </a>
+
+[https://enderminecraft.github.io/source.json](https://enderminecraft.github.io/source.json)
+
 
 ## iOS Port Features
 
