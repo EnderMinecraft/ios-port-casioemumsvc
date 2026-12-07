@@ -1,4 +1,4 @@
-# Private Online Model Server Setup Guide (nX-U8EmuiOS)
+# Private Online Model Server Setup Guide
 
 Host your own private Online Mode backend on Windows, macOS, or Linux and connect to it securely from your iPhone/iPad using **Tailscale**-with no port forwarding or public exposure.
 
