@@ -34,7 +34,7 @@
 ### Native iOS Interface
 - **Native Model Browser**: Replaces the startup table with a native iOS list featuring live search, **All / Real HW / Emu** filters, a **Recently Used** section, pull-to-refresh, and swipe-to-delete.
 - **Long-Press Preview & Quick Actions**: Press and hold any model to preview its calculator face and metadata, with quick actions to **Launch**, **Edit**, **Export**, or **Delete**.
-- **Native Tools Sheet & Top-Bar Pills**: Compact **Tools** and **Return to Menu** icon buttons at the top of the screen—using **Liquid Glass** on iOS 26+ (and system blur on iOS 14–25)—opening a native iOS sheet for speed, reset, screenshots, and debugger windows.
+- **Native Tools Sheet & Top-Bar Pills**: Compact **Tools** and **Return to Menu** icon buttons at the top of the screen—using **Liquid Glass** on iOS 26+ (and system blur on iOS 14–18)—opening a native iOS sheet for speed, reset, screenshots, and debugger windows.
 - **Native Online Mode**: Dedicated iOS sheet for browsing, signing in, and downloading models from an online server (with optional debug API key fields).
 - **Classic UI Switch**: Toggle **Use Classic ImGui UI** in Settings anytime to switch between the native iOS UI and the original ImGui interface.
 
@@ -48,7 +48,7 @@
 
 ### iOS Integration & Workflow
 - **ROM Import & Unencrypted Export**: Import `.package` ROMs from **Files** or **Open In** with a native password prompt for encrypted packages, and export models with an option to **skip encryption** directly to the iOS Share Sheet.
-- **Client-Side Rename & Clock Override**: Rename models and set per-model **Clock Speed Overrides (Hz)** locally without modifying or breaking `config.bin`.
+- **Client-Side Rename & Clock Override**: Rename models and set per-model **Clock Speed Overrides (Hz)**.
 - **iOS Share Sheet Screenshots**: Capture and share calculator screenshots directly to Photos, Files, or AirDrop.
 - **Background Auto-Save**: Automatically flushes RAM/flash state when switching apps or minimizing.
 
