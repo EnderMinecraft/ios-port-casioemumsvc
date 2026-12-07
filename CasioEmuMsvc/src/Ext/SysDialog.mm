@@ -153,10 +153,21 @@ void SystemDialogs::OpenFolderDialog(std::function<void(std::filesystem::path)> 
             g_activePickerDelegate = delegate;
             delegate.completion = ^(NSURL* _Nullable url) {
                 g_activePickerDelegate = nil;
-                if (!url || !url.path) return;
-                [url startAccessingSecurityScopedResource];
-                callback(std::filesystem::path([url.path UTF8String]));
-                [url stopAccessingSecurityScopedResource];
+                if (!url) return;
+                BOOL scoped = [url startAccessingSecurityScopedResource];
+                NSFileCoordinator* coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+                NSError* coordErr = nil;
+                [coordinator coordinateReadingItemAtURL:url options:NSFileCoordinatorReadingWithoutChanges error:&coordErr byAccessor:^(NSURL* newURL) {
+                    if (newURL.path) {
+                        callback(std::filesystem::path([newURL.path UTF8String]));
+                    }
+                }];
+                if (coordErr && url.path) {
+                    callback(std::filesystem::path([url.path UTF8String]));
+                }
+                if (scoped) {
+                    [url stopAccessingSecurityScopedResource];
+                }
             };
             picker.delegate = delegate;
             [presenter presentViewController:picker animated:YES completion:nil];

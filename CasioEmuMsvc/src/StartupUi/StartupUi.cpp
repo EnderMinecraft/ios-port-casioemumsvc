@@ -2487,6 +2487,25 @@ StartupSelection sui_loop() {
 				return false;
 			}
 		};
+		bcb.importFolder = [&ui]() {
+			SystemDialogs::OpenFolderDialog([&ui](std::filesystem::path srcDir) {
+				try {
+					if (!std::filesystem::exists(srcDir) || !std::filesystem::is_directory(srcDir)) {
+						throw std::runtime_error("Selected path is not a folder.");
+					}
+					std::string folderName = srcDir.filename().string();
+					if (folderName.empty()) folderName = "model";
+					std::string unique_dirname = ui.create_unique_directory(folderName);
+					std::filesystem::path destDir = std::filesystem::path("./models") / unique_dirname;
+					std::filesystem::create_directories(destDir);
+					std::filesystem::copy(srcDir, destDir,
+					    std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+					ui.Reload();
+				} catch (const std::exception& e) {
+					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
+				}
+			});
+		};
 		bcb.deleteModel = [&ui](const std::string& path) -> bool {
 			std::error_code ec;
 			std::filesystem::remove_all(path, ec);

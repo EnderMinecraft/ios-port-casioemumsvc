@@ -137,7 +137,7 @@ inline std::string GetCJKFontPath(int* font_no = nullptr) {
 		"/system/fonts/DroidSansFallback.ttf"});
 #elif defined(CASIOEMU_IOS)
 	{
-		std::string ct_cjk = casioemu::ios::GetSystemCJKFontPath(preference);
+		std::string ct_cjk = casioemu::ios::GetSystemCJKFontPath(preference, font_no);
 		if (!ct_cjk.empty() && std::filesystem::exists(ct_cjk)) {
 			return ct_cjk;
 		}
@@ -207,6 +207,9 @@ inline void RebuildFont(float scale = 0.0f) {
 	config.PixelSnapH = true;
 
 	io.Fonts->Clear();
+#ifdef CASIOEMU_IOS
+	ImVector<ImWchar> ios_cjk_ranges;
+#endif
 
 #ifdef __ANDROID__
 	constexpr float defaultscale = 3.0f;
@@ -317,8 +320,7 @@ inline void RebuildFont(float scale = 0.0f) {
 		ImFontGlyphRangesBuilder glyph_builder;
 		glyph_builder.AddText(localized_text.c_str());
 		glyph_builder.AddText(runtime_glyph_text.c_str());
-		ImVector<ImWchar> localized_ranges;
-		glyph_builder.BuildRanges(&localized_ranges);
+			glyph_builder.BuildRanges(&localized_ranges);
 
 		int cjk_font_no = 0;
 		std::string cjk_font_path = GetCJKFontPath(&cjk_font_no);
@@ -382,13 +384,25 @@ inline void RebuildFont(float scale = 0.0f) {
 	}
 #else
 	if (locale_needs_cjk) {
-		const std::string cjk_font_path = GetCJKFontPath();
+		int cjk_font_no = 0;
+		const std::string cjk_font_path = GetCJKFontPath(&cjk_font_no);
 		if (!cjk_font_path.empty()) {
 			ImFontConfig merge_config = config;
 			merge_config.MergeMode = true;
+			merge_config.FontNo = cjk_font_no;
+#ifdef CASIOEMU_IOS
+			const std::string localized_text = g_local.CollectFontGlyphText();
+			ImFontGlyphRangesBuilder glyph_builder;
+			glyph_builder.AddText(localized_text.c_str());
+			glyph_builder.AddText("简体中文日本語한국어");
+			ImVector<ImWchar> localized_ranges;
+			glyph_builder.BuildRanges(&ios_cjk_ranges);
+			const ImWchar* ranges = ios_cjk_ranges.Size > 0 ? ios_cjk_ranges.Data : GetCJKRanges();
+#else
 			const ImWchar* ranges = "Localization.CJKPreference"_l == "KR"
 				? io.Fonts->GetGlyphRangesKorean()
 				: GetCJKRanges();
+#endif
 			io.Fonts->AddFontFromFileTTF(cjk_font_path.c_str(), 16 * scale, &merge_config, ranges);
 		}
 	}

@@ -224,7 +224,8 @@ std::string GetSystemUIFontPath() {
 }
 
 
-std::string GetSystemCJKFontPath(const std::string& preference) {
+std::string GetSystemCJKFontPath(const std::string& preference, int* font_no) {
+	if (font_no) *font_no = 0;
 	@autoreleasepool {
 		CFStringRef sample = CFSTR("中文测试");
 		if (preference == "JP") {
@@ -239,12 +240,29 @@ std::string GetSystemCJKFontPath(const std::string& preference) {
 				CFURLRef url = (CFURLRef)CTFontCopyAttribute(fallbackFont, kCTFontURLAttribute);
 				if (url) {
 					NSString* path = [(__bridge NSURL*)url path];
-					CFRelease(url);
 					if (path && [[NSFileManager defaultManager] isReadableFileAtPath:path]) {
+						if (font_no) {
+							CFStringRef psName = CTFontCopyPostScriptName(fallbackFont);
+							CFArrayRef descs = CTFontManagerCreateFontDescriptorsFromURL(url);
+							if (psName && descs) {
+								CFIndex count = CFArrayGetCount(descs);
+								for (CFIndex i = 0; i < count; ++i) {
+									CTFontDescriptorRef d = (CTFontDescriptorRef)CFArrayGetValueAtIndex(descs, i);
+									CFStringRef dPs = (CFStringRef)CTFontDescriptorCopyAttribute(d, kCTFontNameAttribute);
+									BOOL match = (dPs && CFStringCompare(psName, dPs, 0) == kCFCompareEqualTo);
+									if (dPs) CFRelease(dPs);
+									if (match) { *font_no = static_cast<int>(i); break; }
+								}
+							}
+							if (descs) CFRelease(descs);
+							if (psName) CFRelease(psName);
+						}
+						CFRelease(url);
 						CFRelease(fallbackFont);
 						CFRelease(baseFont);
 						return std::string([path UTF8String]);
 					}
+					CFRelease(url);
 				}
 				CFRelease(fallbackFont);
 			}
@@ -330,6 +348,14 @@ static UIWindow* FindKeyUIWindow() {
 }
 
 } // namespace casioemu::ios
+
+static UIImage* SafeSystemImage(NSString* primary, NSString* fallback) {
+	UIImage* img = [UIImage systemImageNamed:primary];
+	if (!img && fallback) {
+		img = [UIImage systemImageNamed:fallback];
+	}
+	return img;
+}
 
 static NSString* LocalizedSheetString(
     const char* key,
@@ -451,7 +477,7 @@ static NSString* LocalizedSheetString(
 			cell.textLabel.text = LocalizedSheetString(nullptr, "Return to Model Menu", "Quay lại menu chọn máy", "返回机型菜单", "モデルメニューに戻る", "모델 메뉴로 돌아가기", "Вернуться в меню моделей", "Retour au menu des modèles", "Zurück zum Modellmenü", "Volver al menú de modelos");
 			cell.textLabel.textColor = [UIColor systemRedColor];
 			cell.imageView.tintColor = [UIColor systemRedColor];
-			cell.imageView.image = [UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"];
+			cell.imageView.image = SafeSystemImage(@"rectangle.portrait.and.arrow.right", @"arrow.uturn.left");
 		}
 	}
 	return cell;
@@ -1243,7 +1269,7 @@ static NSString* LocalizedSheetString(
 		} else {
 			cell.textLabel.text = LocalizedSheetString(nullptr, "Sign Out", "Đăng xuất", "退出登录", "サインアウト", "로그아웃", "Выйти", "Se déconnecter", "Abmelden", "Cerrar sesión");
 			cell.textLabel.textColor = [UIColor systemRedColor];
-			cell.imageView.image = [UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"];
+			cell.imageView.image = SafeSystemImage(@"rectangle.portrait.and.arrow.right", @"arrow.uturn.left");
 			cell.imageView.tintColor = [UIColor systemRedColor];
 		}
 		return cell;
@@ -1818,6 +1844,9 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 
 				UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
 				btn.translatesAutoresizingMaskIntoConstraints = NO;
+				if (useLiquidGlass) {
+					btn.tintColor = [UIColor labelColor];
+				}
 				UIImageSymbolConfiguration* cfg = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
 				UIImage* icon = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
 				[btn setImage:icon forState:UIControlStateNormal];
