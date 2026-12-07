@@ -22,6 +22,8 @@
 > This repository and iOS port were created with **AI assistance** on top of the upstream [CasioEmuMsvc](https://github.com/telecomadm1145/CasioEmuMsvc) project. Non-iOS build targets, desktop plugins, and unrelated platform toolchains have been stripped on the `pureios` branch to keep this fork minimal and focused on iOS.
 
 ---
+ <a href="sidestore://source?url=https://enderminecraft.github.io/source.json">
+ <img width="169" alt="sidestore_badge" src="https://github.com/user-attachments/assets/786aa4f3-3d4a-448f-96cb-01952d3f9298" /></a>
 
 ## iOS Port Features
 
