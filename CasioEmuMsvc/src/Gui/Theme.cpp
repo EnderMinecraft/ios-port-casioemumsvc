@@ -101,6 +101,25 @@ public:
 				settings.useClassicUi = classicUi;
 				tm.SaveSettings();
 			}
+			bool lowPerf = settings.lowPerformanceMode;
+			if (ImGui::Checkbox("Ui.LowPerformanceMode"_lc, &lowPerf)) {
+				settings.lowPerformanceMode = lowPerf;
+				tm.SaveSettings();
+			}
+			bool capSpeed = settings.limitEmuSpeed;
+			const char* capLabel = "Limit Emulator Speed";
+			if (lang.rfind("vi", 0) == 0) capLabel = "Giới hạn tốc độ giả lập";
+			else if (lang.rfind("zh", 0) == 0) capLabel = "限制模拟器速度";
+			else if (lang.rfind("ja", 0) == 0) capLabel = "エミュレータ速度を制限";
+			else if (lang.rfind("ko", 0) == 0) capLabel = "에뮬레이터 속도 제한";
+			else if (lang.rfind("ru", 0) == 0) capLabel = "Ограничить скорость эмулятора";
+			else if (lang.rfind("fr", 0) == 0) capLabel = "Limiter la vitesse";
+			else if (lang.rfind("de", 0) == 0) capLabel = "Emulator-Tempo begrenzen";
+			else if (lang.rfind("es", 0) == 0) capLabel = "Limitar velocidad del emulador";
+			if (ImGui::Checkbox(capLabel, &capSpeed)) {
+				settings.limitEmuSpeed = capSpeed;
+				tm.SaveSettings();
+			}
 		}
 #elif defined(CASIOEMU_MOBILE)
 		ImGui::Checkbox("Ui.DisableVibration"_lc, &setting_DisableVibration);

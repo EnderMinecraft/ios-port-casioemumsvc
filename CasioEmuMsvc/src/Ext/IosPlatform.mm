@@ -166,9 +166,15 @@ void ShareFile(const std::string& path) {
 }
 
 
+static UIWindow* FindKeyUIWindow();
+
 bool IsSystemDarkMode() {
 	@autoreleasepool {
 		if (@available(iOS 13.0, *)) {
+			UIWindow* keyWindow = FindKeyUIWindow();
+			if (keyWindow) {
+				return keyWindow.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+			}
 			return [UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark;
 		}
 		return false;
@@ -546,7 +552,7 @@ static NSString* LocalizedSheetString(
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0) return 3;
-	if (section == 1) return 2;
+	if (section == 1) return 4;
 	return static_cast<NSInteger>(_languages.count);
 }
 
@@ -580,6 +586,18 @@ static NSString* LocalizedSheetString(
 			sw.on = !setting_DisableVibration;
 			[sw addTarget:self action:@selector(onToggleVibration:) forControlEvents:UIControlEventValueChanged];
 			cell.accessoryView = sw;
+		} else if (indexPath.row == 1) {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Low Power Mode (25 FPS)", "Chế độ tiết kiệm pin (25 FPS)", "低功耗模式 (25 FPS)", "省電力モード (25 FPS)", "저전력 모드 (25 FPS)", "Энергосбережение (25 FPS)", "Mode économie (25 FPS)", "Energiesparmodus (25 FPS)", "Modo bajo consumo (25 FPS)");
+			UISwitch* sw = [[UISwitch alloc] init];
+			sw.on = settings.lowPerformanceMode;
+			[sw addTarget:self action:@selector(onToggleLowPower:) forControlEvents:UIControlEventValueChanged];
+			cell.accessoryView = sw;
+		} else if (indexPath.row == 2) {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Limit Emulator Speed", "Giới hạn tốc độ giả lập", "限制模拟器速度", "エミュレータ速度を制限", "에뮬레이터 속도 제한", "Ограничить скорость", "Limiter la vitesse", "Emulator-Tempo begrenzen", "Limitar velocidad");
+			UISwitch* sw = [[UISwitch alloc] init];
+			sw.on = settings.limitEmuSpeed;
+			[sw addTarget:self action:@selector(onToggleLimitSpeed:) forControlEvents:UIControlEventValueChanged];
+			cell.accessoryView = sw;
 		} else {
 			cell.textLabel.text = LocalizedSheetString(nullptr, "Use Classic ImGui UI", "Dùng giao diện ImGui cũ", "使用经典 ImGui 界面", "従来の ImGui UI を使用", "클래식 ImGui UI 사용", "Классический ImGui UI", "Interface ImGui classique", "Klassische ImGui-Oberfläche", "Usar interfaz ImGui clásica");
 			UISwitch* sw = [[UISwitch alloc] init];
@@ -599,6 +617,18 @@ static NSString* LocalizedSheetString(
 
 - (void)onToggleVibration:(UISwitch*)sender {
 	setting_DisableVibration = !sender.isOn;
+}
+
+- (void)onToggleLowPower:(UISwitch*)sender {
+	auto& tm = ThemeManager::Instance();
+	tm.Settings().lowPerformanceMode = sender.isOn;
+	tm.SaveSettings();
+}
+
+- (void)onToggleLimitSpeed:(UISwitch*)sender {
+	auto& tm = ThemeManager::Instance();
+	tm.Settings().limitEmuSpeed = sender.isOn;
+	tm.SaveSettings();
 }
 
 - (void)onToggleClassicUi:(UISwitch*)sender {
@@ -1066,6 +1096,15 @@ static NSString* LocalizedSheetString(
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:doneTitle style:UIBarButtonItemStyleDone target:self action:@selector(onDone)];
 
 	[self reloadOnlineState];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+	[super viewDidDisappear:animated];
+	if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
+		if (casioemu::ios::g_onlineNavController == self.navigationController) {
+			casioemu::ios::g_onlineNavController = nil;
+		}
+	}
 }
 
 - (void)onDone {

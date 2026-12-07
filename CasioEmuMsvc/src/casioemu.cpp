@@ -404,19 +404,32 @@ int main(int argc, char* argv[]) {
 #endif
 	bool guiCreated = false;
 	auto frame_event = SDL_RegisterEvents(1);
-	bool busy = false;
-	bool running = true;
+	std::atomic<bool> busy{false};
+	std::atomic<bool> running{true};
+	std::atomic<Uint64> ios_last_input_ms{SDL_GetTicks64()};
 	std::thread t3([&]() {
 		SDL_Event se{};
 		se.type = frame_event;
 		se.user.windowID = SDL_GetWindowID(emulator.window);
-		while (running) {
-			if (!busy)
+		while (running.load(std::memory_order_relaxed)) {
+#ifdef CASIOEMU_IOS
+			if (g_ios_in_background.load(std::memory_order_relaxed)) {
+				SDL_Delay(200);
+				continue;
+			}
+#endif
+			if (!busy.load(std::memory_order_relaxed))
 				SDL_PushEvent(&se);
 #ifdef __ANDROID__
 			SDL_Delay(40);
 #elif defined(CASIOEMU_IOS)
-			SDL_Delay(8);
+			if (ThemeManager::Instance().Settings().lowPerformanceMode || low_perf_ext) {
+				SDL_Delay(40);
+			} else if ((SDL_GetTicks64() - ios_last_input_ms.load(std::memory_order_relaxed)) < 1500) {
+				SDL_Delay(16);
+			} else {
+				SDL_Delay(40);
+			}
 #else
 			if (ThemeManager::Instance().Settings().lowPerformanceMode || low_perf_ext)
 				SDL_Delay(24);
@@ -447,11 +460,19 @@ int main(int argc, char* argv[]) {
 #endif
 	while (emulator.Running()) {
 		SDL_Event event{};
-		busy = false;
+		busy.store(false, std::memory_order_relaxed);
 		DiscordRPC::Update();
+#ifdef CASIOEMU_IOS
+		if (!SDL_WaitEventTimeout(&event, 50))
+			continue;
+		if (event.type != frame_event) {
+			ios_last_input_ms.store(SDL_GetTicks64(), std::memory_order_relaxed);
+		}
+#else
 		if (!SDL_PollEvent(&event))
 			continue;
-		busy = true;
+#endif
+		busy.store(true, std::memory_order_relaxed);
 		if (event.type == frame_event) {
 #ifdef CASIOEMU_IOS
 			if (g_ios_in_background.load(std::memory_order_relaxed)) {

@@ -3,6 +3,7 @@
 #include "Chipset/Chipset.hpp"
 #include "Logger.hpp"
 #include "ModelConfig.h"
+#include "Gui/ThemeManager.h"
 #include "json.hpp"
 #include "ModelInfo.h"
 #include "RendererBackend.h"
@@ -219,7 +220,7 @@ namespace casioemu {
 		if (hardware_id < HW_MIN || hardware_id > HW_MAX)
 			PANIC("Unknown hardware id %d\n", hardware_id);
 		this->hardware_id = (HardwareId)hardware_id;
-		const bool full_spd = !ShouldLimitSpeed(ModelDefinition);
+		const bool full_spd = !ShouldLimitSpeed(ModelDefinition) && !ThemeManager::Instance().Settings().limitEmuSpeed;
 		if (!full_spd) {
 			cycles_per_second = GetLimitedCyclesPerSecond(hardware_id);
 		}
@@ -412,7 +413,7 @@ namespace casioemu {
 		if (hardware_id < HW_MIN || hardware_id > HW_MAX)
 			PANIC("Unknown hardware id %d\n", hardware_id);
 		this->hardware_id = (HardwareId)hardware_id;
-		const bool full_spd = !ShouldLimitSpeed(ModelDefinition);
+		const bool full_spd = !ShouldLimitSpeed(ModelDefinition) && !ThemeManager::Instance().Settings().limitEmuSpeed;
 		if (!full_spd) {
 			cycles_per_second = GetLimitedCyclesPerSecond(hardware_id);
 		}
