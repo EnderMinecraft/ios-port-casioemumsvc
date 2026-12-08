@@ -29,6 +29,12 @@ namespace casioemu::ios {
 	std::string GetSystemCJKFontPath(const std::string& preference, int* font_no = nullptr);
 	void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks);
 	void HideNativeToolPill(bool withSlideTransition = true);
+	bool IsIpad();
+	float GetIpadSplitRatio();
+	void SetIpadSplitRatio(float ratio);
+	int GetIpadCalcDockMode();
+	void SetIpadCalcDockMode(int mode);
+	void UpdateIpadStudioSplitOverlay(bool studioActive);
 
 	struct NativeOnlineModel {
 		std::string id;
@@ -73,6 +79,8 @@ namespace casioemu::ios {
 		std::function<void()> reloadModels;
 		std::function<void()> importModel;
 		std::function<void()> importFolder;
+		std::function<void(const std::string& filePath)> importPackageAtPath;
+		std::function<void(const std::string& folderPath)> importFolderAtPath;
 		std::function<bool(const std::string& path)> deleteModel;
 		std::function<NativeOnlineState()> getOnlineState;
 		std::function<void(const std::string& apiUrl)> onlineLogin;
