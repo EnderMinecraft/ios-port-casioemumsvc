@@ -2325,37 +2325,63 @@ StartupSelection sui_loop() {
 		bcb.reloadModels = [&ui]() {
 			if (!ui.loading) ui.Reload();
 		};
-		bcb.importModel = [&ui]() {
-			SystemDialogs::OpenFileDialog([&ui](std::filesystem::path f) {
-				try {
-					std::ifstream ifs{f, std::ios::binary};
-					if (!ifs) throw std::runtime_error("Cannot open selected file.");
-					auto rp = std::make_shared<RomPackage>();
-					Binary::Read(ifs, *rp);
-					if (rp->IsEncrypted) {
-						auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
-						*promptFn = [&ui, rp, f, promptFn](const std::string& msg) {
-							casioemu::ios::PromptPassword("", msg, [&ui, rp, f, promptFn](const std::string& pwd) {
-								if (pwd.empty()) return;
-								try {
-									rp->Decrypt(pwd.c_str());
-									std::string unique_dirname = ui.create_unique_directory(f.stem().string());
-									rp->ExtractTo("./models/" + unique_dirname);
-									ui.Reload();
-								} catch (const std::exception&) {
-									(*promptFn)("Incorrect password. Please try again:");
-								}
-							});
-						};
-						(*promptFn)("This ROM package is encrypted.");
-					} else {
-						std::string unique_dirname = ui.create_unique_directory(f.stem().string());
-						rp->ExtractTo("./models/" + unique_dirname);
-						ui.Reload();
-					}
-				} catch (const std::exception& e) {
-					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
+		auto importPackageFile = [&ui](const std::filesystem::path& f) {
+			try {
+				std::ifstream ifs{f, std::ios::binary};
+				if (!ifs) throw std::runtime_error("Cannot open selected file.");
+				auto rp = std::make_shared<RomPackage>();
+				Binary::Read(ifs, *rp);
+				if (rp->IsEncrypted) {
+					auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
+					*promptFn = [&ui, rp, f, promptFn](const std::string& msg) {
+						casioemu::ios::PromptPassword("", msg, [&ui, rp, f, promptFn](const std::string& pwd) {
+							if (pwd.empty()) return;
+							try {
+								rp->Decrypt(pwd.c_str());
+								std::string unique_dirname = ui.create_unique_directory(f.stem().string());
+								rp->ExtractTo("./models/" + unique_dirname);
+								ui.Reload();
+							} catch (const std::exception&) {
+								(*promptFn)("Incorrect password. Please try again:");
+							}
+						});
+					};
+					(*promptFn)("This ROM package is encrypted.");
+				} else {
+					std::string unique_dirname = ui.create_unique_directory(f.stem().string());
+					rp->ExtractTo("./models/" + unique_dirname);
+					ui.Reload();
 				}
+			} catch (const std::exception& e) {
+				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
+			}
+		};
+		auto importFolderPath = [&ui](const std::filesystem::path& srcDir) {
+			try {
+				if (!std::filesystem::exists(srcDir) || !std::filesystem::is_directory(srcDir)) {
+					throw std::runtime_error("Selected path is not a folder.");
+				}
+				std::string folderName = srcDir.filename().string();
+				if (folderName.empty()) folderName = "model";
+				std::string unique_dirname = ui.create_unique_directory(folderName);
+				std::filesystem::path destDir = std::filesystem::path("./models") / unique_dirname;
+				std::filesystem::create_directories(destDir);
+				std::filesystem::copy(srcDir, destDir,
+				    std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+				ui.Reload();
+			} catch (const std::exception& e) {
+				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
+			}
+		};
+		bcb.importPackageAtPath = [importPackageFile](const std::string& filePath) {
+			importPackageFile(std::filesystem::path(filePath));
+		};
+		bcb.importFolderAtPath = [importFolderPath](const std::string& folderPath) {
+			importFolderPath(std::filesystem::path(folderPath));
+		};
+		bcb.importModel = [importPackageFile]() {
+			SystemDialogs::OpenFileDialog([importPackageFile](std::filesystem::path f) {
+				importPackageFile(f);
 			});
 		};
 		bcb.getOnlineState = [&ui]() -> casioemu::ios::NativeOnlineState {
@@ -2490,23 +2516,9 @@ StartupSelection sui_loop() {
 				return false;
 			}
 		};
-		bcb.importFolder = [&ui]() {
-			SystemDialogs::OpenFolderDialog([&ui](std::filesystem::path srcDir) {
-				try {
-					if (!std::filesystem::exists(srcDir) || !std::filesystem::is_directory(srcDir)) {
-						throw std::runtime_error("Selected path is not a folder.");
-					}
-					std::string folderName = srcDir.filename().string();
-					if (folderName.empty()) folderName = "model";
-					std::string unique_dirname = ui.create_unique_directory(folderName);
-					std::filesystem::path destDir = std::filesystem::path("./models") / unique_dirname;
-					std::filesystem::create_directories(destDir);
-					std::filesystem::copy(srcDir, destDir,
-					    std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
-					ui.Reload();
-				} catch (const std::exception& e) {
-					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", e.what(), nullptr);
-				}
+		bcb.importFolder = [importFolderPath]() {
+			SystemDialogs::OpenFolderDialog([importFolderPath](std::filesystem::path srcDir) {
+				importFolderPath(srcDir);
 			});
 		};
 		bcb.deleteModel = [&ui](const std::string& path) -> bool {
