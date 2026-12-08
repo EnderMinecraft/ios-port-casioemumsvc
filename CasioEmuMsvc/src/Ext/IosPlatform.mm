@@ -284,6 +284,8 @@ static UINavigationController* g_browserNavController = nil;
 static UISplitViewController* g_ipadBrowserSplitController = nil;
 static UINavigationController* g_onlineNavController = nil;
 static UIVisualEffectView* g_ipadQuickPillContainer = nil;
+static UIButton* g_ipadPauseButton = nil;
+static UIButton* g_ipadDockButton = nil;
 static UIView* g_ipadSplitDivider = nil;
 static std::atomic<float> g_ipadSplitRatio{0.38f};
 static std::atomic<int> g_ipadCalcDockMode{0};
@@ -514,6 +516,7 @@ static NSString* LocalizedSheetString(
 	if (indexPath.section == 0) {
 		if (indexPath.row == 0 && casioemu::ios::g_toolCallbacks.togglePause) {
 			casioemu::ios::g_toolCallbacks.togglePause();
+			casioemu::ios::RefreshIpadQuickPill();
 			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 		} else if (indexPath.row == 1 && casioemu::ios::g_toolCallbacks.cycleSpeedMode) {
 			casioemu::ios::g_toolCallbacks.cycleSpeedMode();
@@ -2381,19 +2384,15 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
-	return 3;
+	return 2;
 }
 
 - (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
-	if (section == 0) return @"Library";
-	if (section == 1) return @"Hardware";
-	return @"Tools";
+	return (section == 0) ? @"Library" : @"Hardware";
 }
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
-	if (section == 0) return 4;
-	if (section == 1) return 6;
-	return 4;
+	return (section == 0) ? 4 : 6;
 }
 
 - (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
@@ -2411,17 +2410,10 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 			case 2: title = @"Real HW"; icon = @"cpu"; break;
 			case 3: title = @"Emu"; icon = @"function"; break;
 		}
-	} else if (indexPath.section == 1) {
+	} else {
 		NSArray<NSString*>* hw = @[@"ES", @"ESP / ESP2nd", @"CWX", @"CWII", @"fx-5800P", @"TI"];
 		title = hw[indexPath.row];
 		icon = @"memorychip";
-	} else {
-		switch (indexPath.row) {
-			case 0: title = @"Online Models"; icon = @"icloud.and.arrow.down"; break;
-			case 1: title = @"Import Package"; icon = @"doc.badge.plus"; break;
-			case 2: title = @"Import Folder"; icon = @"folder.badge.plus"; break;
-			case 3: title = @"Settings"; icon = @"gearshape"; break;
-		}
 	}
 	cell.textLabel.text = title;
 	cell.imageView.image = [UIImage systemImageNamed:icon];
@@ -2431,14 +2423,8 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
 	if (indexPath.section == 0) {
 		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>(indexPath.row);
-	} else if (indexPath.section == 1) {
-		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>(CasioIpadSidebarFilterES + indexPath.row);
 	} else {
-		[tableView deselectRowAtIndexPath:indexPath animated:YES];
-		if (indexPath.row == 0) [self.gridVC onTapOnline];
-		else if (indexPath.row == 1 && casioemu::ios::g_browserCallbacks.importModel) casioemu::ios::g_browserCallbacks.importModel();
-		else if (indexPath.row == 2 && casioemu::ios::g_browserCallbacks.importFolder) casioemu::ios::g_browserCallbacks.importFolder();
-		else if (indexPath.row == 3) [self.gridVC onTapSettings:nil];
+		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>(CasioIpadSidebarFilterES + indexPath.row);
 	}
 }
 @end
@@ -2516,9 +2502,11 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 }
 - (void)onTapIpadDock:(id)sender {
 	casioemu::ios::SetIpadCalcDockMode((casioemu::ios::GetIpadCalcDockMode() + 1) % 3);
+	casioemu::ios::RefreshIpadQuickPill();
 }
 - (void)onTapIpadPause:(id)sender {
 	if (casioemu::ios::g_toolCallbacks.togglePause) casioemu::ios::g_toolCallbacks.togglePause();
+	casioemu::ios::RefreshIpadQuickPill();
 }
 - (void)onTapIpadReset:(id)sender {
 	if (casioemu::ios::g_toolCallbacks.resetEmulator) casioemu::ios::g_toolCallbacks.resetEmulator();
@@ -2595,6 +2583,25 @@ void UpdateIpadStudioSplitOverlay(bool studioActive) {
 	});
 }
 
+void RefreshIpadQuickPill() {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		UIImageSymbolConfiguration* cfg = [UIImageSymbolConfiguration configurationWithPointSize:14.0 weight:UIImageSymbolWeightSemibold];
+		if (g_ipadPauseButton) {
+			const bool paused = g_toolCallbacks.isPaused ? g_toolCallbacks.isPaused() : false;
+			NSString* pauseSym = paused ? @"play.fill" : @"pause.fill";
+			[g_ipadPauseButton setImage:[UIImage systemImageNamed:pauseSym withConfiguration:cfg] forState:UIControlStateNormal];
+			g_ipadPauseButton.tintColor = paused ? [UIColor systemOrangeColor] : nil;
+		}
+		if (g_ipadDockButton) {
+			const int mode = GetIpadCalcDockMode();
+			NSString* dockSym = (mode == 1) ? @"rectangle.lefthalf.inset.filled"
+			                  : (mode == 2) ? @"rectangle.righthalf.inset.filled"
+			                                : @"rectangle.center.inset.filled";
+			[g_ipadDockButton setImage:[UIImage systemImageNamed:dockSym withConfiguration:cfg] forState:UIControlStateNormal];
+		}
+	});
+}
+
 void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 	g_toolCallbacks = callbacks;
 	@autoreleasepool {
@@ -2607,6 +2614,8 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 				[g_nativeMenuPillContainer removeFromSuperview];
 				g_nativeMenuPillContainer = nil;
 			}
+			g_ipadPauseButton = nil;
+			g_ipadDockButton = nil;
 			if (g_ipadQuickPillContainer) {
 				[g_ipadQuickPillContainer removeFromSuperview];
 				g_ipadQuickPillContainer = nil;
@@ -2688,6 +2697,8 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 				[menuPill.leadingAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.leadingAnchor constant:12.0]
 			]];
 
+			g_ipadPauseButton = nil;
+			g_ipadDockButton = nil;
 			if (g_ipadQuickPillContainer) {
 				[g_ipadQuickPillContainer removeFromSuperview];
 				g_ipadQuickPillContainer = nil;
@@ -2704,7 +2715,7 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 				stack.axis = UILayoutConstraintAxisHorizontal;
 				stack.spacing = 4.0;
 				stack.translatesAutoresizingMaskIntoConstraints = NO;
-				auto addQuickBtn = ^(NSString* sym, SEL sel) {
+				auto addQuickBtn = ^UIButton*(NSString* sym, SEL sel) {
 					UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
 					UIImageSymbolConfiguration* c = [UIImageSymbolConfiguration configurationWithPointSize:14.0 weight:UIImageSymbolWeightSemibold];
 					[b setImage:[UIImage systemImageNamed:sym withConfiguration:c] forState:UIControlStateNormal];
@@ -2712,11 +2723,13 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 					[b.widthAnchor constraintEqualToConstant:32.0].active = YES;
 					[b.heightAnchor constraintEqualToConstant:32.0].active = YES;
 					[stack addArrangedSubview:b];
+					return b;
 				};
-				addQuickBtn(@"rectangle.center.inset.filled", @selector(onTapIpadDock:));
-				addQuickBtn(@"pause.fill", @selector(onTapIpadPause:));
+				g_ipadDockButton = addQuickBtn(@"rectangle.center.inset.filled", @selector(onTapIpadDock:));
+				g_ipadPauseButton = addQuickBtn(@"pause.fill", @selector(onTapIpadPause:));
 				addQuickBtn(@"arrow.counterclockwise", @selector(onTapIpadReset:));
 				addQuickBtn(@"camera.fill", @selector(onTapIpadShot:));
+				RefreshIpadQuickPill();
 				[qPill.contentView addSubview:stack];
 				[hostView addSubview:qPill];
 				[NSLayoutConstraint activateConstraints:@[
