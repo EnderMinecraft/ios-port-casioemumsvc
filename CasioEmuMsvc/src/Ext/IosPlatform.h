@@ -35,6 +35,7 @@ namespace casioemu::ios {
 	int GetIpadCalcDockMode();
 	void SetIpadCalcDockMode(int mode);
 	void UpdateIpadStudioSplitOverlay(bool studioActive);
+	void RefreshIpadQuickPill();
 
 	struct NativeOnlineModel {
 		std::string id;
