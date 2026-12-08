@@ -1144,6 +1144,7 @@ static NSString* LocalizedSheetString(
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:doneTitle style:UIBarButtonItemStyleDone target:self action:@selector(onDone)];
 
 	[self reloadOnlineState];
+	[self syncDebugKeys];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -1363,8 +1364,8 @@ static NSString* LocalizedSheetString(
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	[self.view endEditing:YES];
 	std::string api = _apiField.text ? std::string([_apiField.text UTF8String]) : "";
+	[self syncDebugKeys];
 	if (indexPath.section == 0) {
-		[self syncDebugKeys];
 		NSInteger actionStart = _state.debugApiKeyEnabled ? 5 : 1;
 		if (indexPath.row == actionStart) {
 			if (_state.signedIn) {
@@ -1963,6 +1964,20 @@ void HideNativeToolPill(bool withSlideTransition) {
 
 void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 	g_browserCallbacks = callbacks;
+	if (g_browserCallbacks.setDebugOnlineKeys) {
+		NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];
+		NSString* nsKid = [defs stringForKey:@"CasioOnlineDebugBuildKeyId"] ?: @"";
+		NSString* nsKb64 = [defs stringForKey:@"CasioOnlineDebugBuildKeyB64"] ?: @"";
+		NSString* nsSkid = [defs stringForKey:@"CasioOnlineDebugServerKeyId"] ?: @"";
+		NSString* nsSpk = [defs stringForKey:@"CasioOnlineDebugServerPubKeyB64"] ?: @"";
+		if (nsKid.length > 0 || nsKb64.length > 0 || nsSkid.length > 0 || nsSpk.length > 0) {
+			g_browserCallbacks.setDebugOnlineKeys(
+			    std::string([nsKid UTF8String]),
+			    std::string([nsKb64 UTF8String]),
+			    std::string([nsSkid UTF8String]),
+			    std::string([nsSpk UTF8String]));
+		}
+	}
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
 			if (g_browserNavController) {
