@@ -2427,14 +2427,20 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 	} else {
 		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>(CasioIpadSidebarFilterES + indexPath.row);
 	}
+	if (self.splitViewController.isCollapsed) {
+		[self.splitViewController showColumn:UISplitViewControllerColumnSecondary];
+	}
 }
 @end
 
-@interface CasioIpadBrowserSplitViewController : UISplitViewController
+@interface CasioIpadBrowserSplitViewController : UISplitViewController <UISplitViewControllerDelegate>
 @property (nonatomic, strong) CasioIpadModelGridViewController* gridVC;
 @end
 
 @implementation CasioIpadBrowserSplitViewController
+- (UISplitViewControllerColumn)splitViewController:(UISplitViewController*)svc topColumnForCollapsingToProposedTopColumn:(UISplitViewControllerColumn)proposedTopColumn {
+	return UISplitViewControllerColumnSecondary;
+}
 - (NSArray<UIKeyCommand*>*)keyCommands {
 	UIKeyCommand* findCmd = [UIKeyCommand keyCommandWithInput:@"f" modifierFlags:UIKeyModifierCommand action:@selector(onCmdSearch)];
 	findCmd.discoverabilityTitle = @"Search Models";
@@ -2841,6 +2847,7 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 				sideVC.gridVC = gridVC;
 				CasioIpadBrowserSplitViewController* splitVC = [[CasioIpadBrowserSplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
 				splitVC.gridVC = gridVC;
+				splitVC.delegate = splitVC;
 				splitVC.preferredDisplayMode = UISplitViewControllerDisplayModeOneBesideSecondary;
 				splitVC.preferredSplitBehavior = UISplitViewControllerSplitBehaviorTile;
 				splitVC.presentsWithGesture = YES;
