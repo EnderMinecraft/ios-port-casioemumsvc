@@ -290,6 +290,7 @@ static UIButton* g_ipadDockButton = nil;
 static UIView* g_ipadSplitDivider = nil;
 static std::atomic<float> g_ipadSplitRatio{0.38f};
 static std::atomic<int> g_ipadCalcDockMode{0};
+static std::atomic<bool> g_useIpadUi{false};
 static std::once_flag g_ipadPrefsOnce;
 static std::atomic<bool> g_lastIpadStudioActive{false};
 static std::atomic<bool> g_ipadDividerDragging{false};
@@ -297,6 +298,12 @@ static std::atomic<bool> g_ipadDividerDragging{false};
 static void EnsureIpadPrefsLoaded() {
 	std::call_once(g_ipadPrefsOnce, []() {
 		NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];
+		const bool nativeIpad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+		if ([defs objectForKey:@"CasioUseIpadUI"]) {
+			g_useIpadUi.store([defs boolForKey:@"CasioUseIpadUI"], std::memory_order_relaxed);
+		} else {
+			g_useIpadUi.store(nativeIpad, std::memory_order_relaxed);
+		}
 		if ([defs objectForKey:@"CasioIpadSplitRatio"]) {
 			float r = [defs floatForKey:@"CasioIpadSplitRatio"];
 			g_ipadSplitRatio.store(std::clamp(r, 0.25f, 0.60f), std::memory_order_relaxed);
@@ -608,7 +615,7 @@ static NSString* LocalizedSheetString(
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0) return 3;
-	if (section == 1) return 4;
+	if (section == 1) return 5;
 	return static_cast<NSInteger>(_languages.count);
 }
 
@@ -654,11 +661,17 @@ static NSString* LocalizedSheetString(
 			sw.on = settings.limitEmuSpeed;
 			[sw addTarget:self action:@selector(onToggleLimitSpeed:) forControlEvents:UIControlEventValueChanged];
 			cell.accessoryView = sw;
-		} else {
+		} else if (indexPath.row == 3) {
 			cell.textLabel.text = LocalizedSheetString(nullptr, "Use Classic ImGui UI", "Dùng giao diện ImGui cũ", "使用经典 ImGui 界面", "従来の ImGui UI を使用", "클래식 ImGui UI 사용", "Классический ImGui UI", "Interface ImGui classique", "Klassische ImGui-Oberfläche", "Usar interfaz ImGui clásica");
 			UISwitch* sw = [[UISwitch alloc] init];
 			sw.on = settings.useClassicUi;
 			[sw addTarget:self action:@selector(onToggleClassicUi:) forControlEvents:UIControlEventValueChanged];
+			cell.accessoryView = sw;
+		} else {
+			cell.textLabel.text = @"Use iPad UI";
+			UISwitch* sw = [[UISwitch alloc] init];
+			sw.on = casioemu::ios::IsIpad();
+			[sw addTarget:self action:@selector(onToggleUseIpadUi:) forControlEvents:UIControlEventValueChanged];
 			cell.accessoryView = sw;
 		}
 	} else {
@@ -696,6 +709,15 @@ static NSString* LocalizedSheetString(
 			casioemu::ios::HideNativeModelBrowser(false);
 		}];
 	}
+}
+
+- (void)onToggleUseIpadUi:(UISwitch*)sender {
+	casioemu::ios::SetUseIpadUi(sender.isOn);
+	[self dismissViewControllerAnimated:YES completion:^{
+		if (!ThemeManager::Instance().Settings().useClassicUi) {
+			casioemu::ios::ShowNativeModelBrowser(casioemu::ios::g_browserCallbacks);
+		}
+	}];
 }
 
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
@@ -2560,7 +2582,16 @@ namespace casioemu::ios {
 static CasioToolPillTarget* g_toolPillTarget = nil;
 
 bool IsIpad() {
-	return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
+	EnsureIpadPrefsLoaded();
+	return g_useIpadUi.load(std::memory_order_relaxed);
+}
+
+static void SetUseIpadUi(bool enabled) {
+	EnsureIpadPrefsLoaded();
+	g_useIpadUi.store(enabled, std::memory_order_relaxed);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"CasioUseIpadUI"];
+	});
 }
 
 float GetIpadSplitRatio() {
