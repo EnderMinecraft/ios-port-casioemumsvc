@@ -366,6 +366,8 @@ namespace casioemu {
 						const std::lock_guard execution_lock(access_mx);
 						if (!Running())
 							break;
+						if (reset_requested.exchange(false, std::memory_order_relaxed))
+							chipset.Reset();
 						if (!Paused)
 							Tick();
 					}
@@ -550,6 +552,8 @@ namespace casioemu {
 							const std::lock_guard execution_lock(access_mx);
 							if (!Running())
 								break;
+							if (reset_requested.exchange(false, std::memory_order_relaxed))
+								chipset.Reset();
 							if (!Paused)
 								Tick();
 						}
@@ -961,6 +965,8 @@ namespace casioemu {
 	}
 
 	void Emulator::Tick() {
+		if (reset_requested.exchange(false, std::memory_order_relaxed))
+			chipset.Reset();
 		chipset.Tick();
 	}
 

@@ -287,6 +287,7 @@ static UINavigationController* g_onlineNavController = nil;
 static UIVisualEffectView* g_ipadQuickPillContainer = nil;
 static UIButton* g_ipadPauseButton = nil;
 static UIButton* g_ipadDockButton = nil;
+static UIButton* g_ipadSpeedButton = nil;
 static UIView* g_ipadSplitDivider = nil;
 static std::atomic<float> g_ipadSplitRatio{0.38f};
 static std::atomic<int> g_ipadCalcDockMode{0};
@@ -450,21 +451,27 @@ static NSString* LocalizedSheetString(
 	[self dismissViewControllerAnimated:YES completion:nil];
 }
 
+- (NSInteger)logicalSection:(NSInteger)section {
+	return casioemu::ios::IsIpad() ? (section + 1) : section;
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
-	return 3;
+	return casioemu::ios::IsIpad() ? 2 : 3;
 }
 
 - (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
-	if (section == 0)
+	NSInteger sec = [self logicalSection:section];
+	if (sec == 0)
 		return LocalizedSheetString(nullptr, "Controls", "Điều khiển", "控制", "コントロール", "제어", "Управление", "Contrôles", "Steuerung", "Controles");
-	if (section == 1)
+	if (sec == 1)
 		return LocalizedSheetString(nullptr, "Debugger Tools", "Công cụ gỡ lỗi", "调试工具", "デバッグツール", "디버거 도구", "Инструменты отладки", "Outils de débogage", "Debugger-Werkzeuge", "Herramientas de depuración");
 	return LocalizedSheetString(nullptr, "Session", "Phiên", "会话", "セッション", "세션", "Сеанс", "Session", "Sitzung", "Sesión");
 }
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
-	if (section == 0) return 4;
-	if (section == 1) return static_cast<NSInteger>(casioemu::ios::g_toolCallbacks.toolNames.size());
+	NSInteger sec = [self logicalSection:section];
+	if (sec == 0) return 4;
+	if (sec == 1) return static_cast<NSInteger>(casioemu::ios::g_toolCallbacks.toolNames.size());
 	return 2;
 }
 
@@ -479,7 +486,8 @@ static NSString* LocalizedSheetString(
 	cell.imageView.tintColor = [UIColor systemBlueColor];
 	cell.imageView.image = nil;
 
-	if (indexPath.section == 0) {
+	NSInteger sec = [self logicalSection:indexPath.section];
+	if (sec == 0) {
 		if (indexPath.row == 0) {
 			bool paused = casioemu::ios::g_toolCallbacks.isPaused ? casioemu::ios::g_toolCallbacks.isPaused() : false;
 			cell.textLabel.text = paused
@@ -498,7 +506,7 @@ static NSString* LocalizedSheetString(
 			cell.textLabel.text = LocalizedSheetString("ScreenshotBtn", "Screenshot", "Chụp màn hình", "截屏", "スクリーンショット", "스크린샷", "Снимок экрана", "Capture d'écran", "Screenshot", "Captura de pantalla");
 			cell.imageView.image = [UIImage systemImageNamed:@"camera.fill"];
 		}
-	} else if (indexPath.section == 1) {
+	} else if (sec == 1) {
 		int idx = static_cast<int>(indexPath.row);
 		if (idx >= 0 && idx < static_cast<int>(casioemu::ios::g_toolCallbacks.toolNames.size())) {
 			cell.textLabel.text = [NSString stringWithUTF8String:casioemu::ios::g_toolCallbacks.toolNames[idx].c_str()] ?: @"Tool";
@@ -521,7 +529,8 @@ static NSString* LocalizedSheetString(
 
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	if (indexPath.section == 0) {
+	NSInteger sec = [self logicalSection:indexPath.section];
+	if (sec == 0) {
 		if (indexPath.row == 0 && casioemu::ios::g_toolCallbacks.togglePause) {
 			casioemu::ios::g_toolCallbacks.togglePause();
 			casioemu::ios::RefreshIpadQuickPill();
@@ -537,7 +546,7 @@ static NSString* LocalizedSheetString(
 				casioemu::ios::g_toolCallbacks.takeScreenshot();
 			}];
 		}
-	} else if (indexPath.section == 1) {
+	} else if (sec == 1) {
 		int idx = static_cast<int>(indexPath.row);
 		if (casioemu::ios::g_toolCallbacks.toggleTool) {
 			casioemu::ios::g_toolCallbacks.toggleTool(idx);
@@ -2520,6 +2529,7 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 - (void)onTapMenu:(id)sender;
 - (void)onTapIpadDock:(id)sender;
 - (void)onTapIpadPause:(id)sender;
+- (void)onTapIpadSpeed:(id)sender;
 - (void)onTapIpadReset:(id)sender;
 - (void)onTapIpadShot:(id)sender;
 @end
@@ -2566,6 +2576,10 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 }
 - (void)onTapIpadPause:(id)sender {
 	if (casioemu::ios::g_toolCallbacks.togglePause) casioemu::ios::g_toolCallbacks.togglePause();
+	casioemu::ios::RefreshIpadQuickPill();
+}
+- (void)onTapIpadSpeed:(id)sender {
+	if (casioemu::ios::g_toolCallbacks.cycleSpeedMode) casioemu::ios::g_toolCallbacks.cycleSpeedMode();
 	casioemu::ios::RefreshIpadQuickPill();
 }
 - (void)onTapIpadReset:(id)sender {
@@ -2668,6 +2682,14 @@ void RefreshIpadQuickPill() {
 			                                : @"rectangle.center.inset.filled";
 			[g_ipadDockButton setImage:[UIImage systemImageNamed:dockSym withConfiguration:cfg] forState:UIControlStateNormal];
 		}
+		if (g_ipadSpeedButton) {
+			const int spd = g_toolCallbacks.getSpeedMode ? g_toolCallbacks.getSpeedMode() : 0;
+			NSString* spdTitle = (spd == 2) ? @"4x" : ((spd == 1) ? @"2x" : @"1x");
+			[g_ipadSpeedButton setTitle:spdTitle forState:UIControlStateNormal];
+			g_ipadSpeedButton.tintColor = (spd == 2) ? [UIColor systemRedColor]
+			                            : (spd == 1) ? [UIColor systemOrangeColor]
+			                                         : [UIColor labelColor];
+		}
 	});
 }
 
@@ -2685,6 +2707,7 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 			}
 			g_ipadPauseButton = nil;
 			g_ipadDockButton = nil;
+			g_ipadSpeedButton = nil;
 			if (g_ipadQuickPillContainer) {
 				[g_ipadQuickPillContainer removeFromSuperview];
 				g_ipadQuickPillContainer = nil;
@@ -2768,24 +2791,46 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 
 			g_ipadPauseButton = nil;
 			g_ipadDockButton = nil;
+			g_ipadSpeedButton = nil;
 			if (g_ipadQuickPillContainer) {
 				[g_ipadQuickPillContainer removeFromSuperview];
 				g_ipadQuickPillContainer = nil;
 			}
 			if (IsIpad()) {
-				UIBlurEffect* qEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+				UIVisualEffect* qEffect = nil;
+				BOOL qGlass = NO;
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+				if (@available(iOS 26.0, *)) {
+					UIGlassEffect* glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+					glass.interactive = YES;
+					qEffect = glass;
+					qGlass = YES;
+				}
+#endif
+				if (!qEffect) {
+					qEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+				}
 				UIVisualEffectView* qPill = [[UIVisualEffectView alloc] initWithEffect:qEffect];
 				qPill.translatesAutoresizingMaskIntoConstraints = NO;
-				qPill.layer.cornerRadius = 18.0;
-				qPill.clipsToBounds = YES;
-				qPill.layer.borderWidth = 0.5;
-				qPill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+				if (qGlass) {
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+					if (@available(iOS 26.0, *)) {
+						qPill.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+					}
+#endif
+				} else {
+					qPill.layer.cornerRadius = 18.0;
+					qPill.clipsToBounds = YES;
+					qPill.layer.borderWidth = 0.5;
+					qPill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+				}
 				UIStackView* stack = [[UIStackView alloc] init];
 				stack.axis = UILayoutConstraintAxisHorizontal;
 				stack.spacing = 4.0;
 				stack.translatesAutoresizingMaskIntoConstraints = NO;
 				auto addQuickBtn = ^UIButton*(NSString* sym, SEL sel) {
 					UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
+					if (qGlass) b.tintColor = [UIColor labelColor];
 					UIImageSymbolConfiguration* c = [UIImageSymbolConfiguration configurationWithPointSize:14.0 weight:UIImageSymbolWeightSemibold];
 					[b setImage:[UIImage systemImageNamed:sym withConfiguration:c] forState:UIControlStateNormal];
 					[b addTarget:g_toolPillTarget action:sel forControlEvents:UIControlEventTouchUpInside];
@@ -2796,6 +2841,16 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 				};
 				g_ipadDockButton = addQuickBtn(@"rectangle.center.inset.filled", @selector(onTapIpadDock:));
 				g_ipadPauseButton = addQuickBtn(@"pause.fill", @selector(onTapIpadPause:));
+				{
+					UIButton* sb = [UIButton buttonWithType:UIButtonTypeSystem];
+					sb.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+					[sb setTitle:@"1x" forState:UIControlStateNormal];
+					[sb addTarget:g_toolPillTarget action:@selector(onTapIpadSpeed:) forControlEvents:UIControlEventTouchUpInside];
+					[sb.widthAnchor constraintEqualToConstant:32.0].active = YES;
+					[sb.heightAnchor constraintEqualToConstant:32.0].active = YES;
+					[stack addArrangedSubview:sb];
+					g_ipadSpeedButton = sb;
+				}
 				addQuickBtn(@"arrow.counterclockwise", @selector(onTapIpadReset:));
 				addQuickBtn(@"camera.fill", @selector(onTapIpadShot:));
 				RefreshIpadQuickPill();

@@ -658,12 +658,15 @@ int main(int argc, char* argv[]) {
 					break;
 				case SDLK_1:
 					emulator.speed_mode.store(0, std::memory_order_relaxed);
+					casioemu::ios::RefreshIpadQuickPill();
 					break;
 				case SDLK_2:
 					emulator.speed_mode.store(1, std::memory_order_relaxed);
+					casioemu::ios::RefreshIpadQuickPill();
 					break;
 				case SDLK_3:
 					emulator.speed_mode.store(2, std::memory_order_relaxed);
+					casioemu::ios::RefreshIpadQuickPill();
 					break;
 				default:
 					handledCmd = false;
