@@ -635,6 +635,7 @@ int main(int argc, char* argv[]) {
 					break;
 				case SDLK_p:
 					emulator.SetPaused(!emulator.GetPaused());
+					casioemu::ios::RefreshIpadQuickPill();
 					break;
 				case SDLK_s:
 					emulator.screenshot_requested.store(true);
@@ -646,6 +647,7 @@ int main(int argc, char* argv[]) {
 				case SDLK_l:
 					if (casioemu::ios::IsIpad()) {
 						casioemu::ios::SetIpadCalcDockMode((casioemu::ios::GetIpadCalcDockMode() + 1) % 3);
+						casioemu::ios::RefreshIpadQuickPill();
 					}
 					break;
 				case SDLK_d:
