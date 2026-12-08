@@ -281,6 +281,7 @@ static UIVisualEffectView* g_nativeMenuPillContainer = nil;
 static NativeToolMenuCallbacks g_toolCallbacks;
 static casioemu::ios::NativeModelBrowserCallbacks g_browserCallbacks;
 static UINavigationController* g_browserNavController = nil;
+static UIViewController* g_ipadBrowserHostController = nil;
 static UISplitViewController* g_ipadBrowserSplitController = nil;
 static UINavigationController* g_onlineNavController = nil;
 static UIVisualEffectView* g_ipadQuickPillContainer = nil;
@@ -2211,7 +2212,7 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 	else if (avail >= 560.0) cols = 3;
 	CGFloat spacing = 14.0 * (cols - 1);
 	CGFloat w = floor((avail - spacing) / cols);
-	return CGSizeMake(MAX(150.0, w), MAX(190.0, w * 1.15));
+	return CGSizeMake(MAX(130.0, w), MAX(165.0, w * 1.15));
 }
 
 - (UICollectionViewCell*)collectionView:(UICollectionView*)collectionView cellForItemAtIndexPath:(NSIndexPath*)indexPath {
@@ -2453,6 +2454,37 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 - (void)onCmdReload { if (casioemu::ios::g_browserCallbacks.reloadModels) casioemu::ios::g_browserCallbacks.reloadModels(); }
 - (void)onCmdOnline { [self.gridVC onTapOnline]; }
 - (void)onCmdSettings { [self.gridVC onTapSettings:nil]; }
+@end
+
+@interface CasioIpadSplitHostViewController : UIViewController
+@property (nonatomic, strong) CasioIpadBrowserSplitViewController* splitVC;
+@end
+
+@implementation CasioIpadSplitHostViewController
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	if (self.splitVC) {
+		[self addChildViewController:self.splitVC];
+		self.splitVC.view.frame = self.view.bounds;
+		self.splitVC.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		[self.view addSubview:self.splitVC.view];
+		[self.splitVC didMoveToParentViewController:self];
+	}
+}
+
+- (void)viewWillLayoutSubviews {
+	[super viewWillLayoutSubviews];
+	if (!self.splitVC) return;
+	BOOL wide = self.view.bounds.size.width >= 500.0;
+	UITraitCollection* overrideTC = wide
+	    ? [UITraitCollection traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassRegular]
+	    : nil;
+	[self setOverrideTraitCollection:overrideTC forChildViewController:self.splitVC];
+}
+
+- (NSArray<UIKeyCommand*>*)keyCommands {
+	return [self.splitVC keyCommands];
+}
 @end
 
 @interface CasioToolPillTarget : NSObject
@@ -2791,8 +2823,9 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 				[g_browserNavController dismissViewControllerAnimated:NO completion:nil];
 				g_browserNavController = nil;
 			}
-			if (g_ipadBrowserSplitController) {
-				[g_ipadBrowserSplitController dismissViewControllerAnimated:NO completion:nil];
+			if (g_ipadBrowserHostController) {
+				[g_ipadBrowserHostController dismissViewControllerAnimated:NO completion:nil];
+				g_ipadBrowserHostController = nil;
 				g_ipadBrowserSplitController = nil;
 			}
 			UIWindow* keyWindow = FindKeyUIWindow();
@@ -2811,19 +2844,23 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 				splitVC.preferredDisplayMode = UISplitViewControllerDisplayModeOneBesideSecondary;
 				splitVC.preferredSplitBehavior = UISplitViewControllerSplitBehaviorTile;
 				splitVC.presentsWithGesture = YES;
-				splitVC.minimumPrimaryColumnWidth = 230.0;
-				splitVC.maximumPrimaryColumnWidth = 270.0;
+				splitVC.preferredPrimaryColumnWidthFraction = 0.28;
+				splitVC.minimumPrimaryColumnWidth = 180.0;
+				splitVC.maximumPrimaryColumnWidth = 260.0;
 				[splitVC setViewController:sideVC forColumn:UISplitViewControllerColumnPrimary];
 				[splitVC setViewController:gridVC forColumn:UISplitViewControllerColumnSecondary];
-				splitVC.modalPresentationStyle = UIModalPresentationFullScreen;
+				CasioIpadSplitHostViewController* hostVC = [[CasioIpadSplitHostViewController alloc] init];
+				hostVC.splitVC = splitVC;
+				hostVC.modalPresentationStyle = UIModalPresentationFullScreen;
 				auto& settings = ThemeManager::Instance().Settings();
 				if (settings.followSystemTheme) {
-					splitVC.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+					hostVC.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
 				} else {
-					splitVC.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+					hostVC.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 				}
 				g_ipadBrowserSplitController = splitVC;
-				[rootVC presentViewController:splitVC animated:NO completion:^{
+				g_ipadBrowserHostController = hostVC;
+				[rootVC presentViewController:hostVC animated:NO completion:^{
 					FinishScreenTransitionOverlay();
 				}];
 			} else {
@@ -2907,8 +2944,9 @@ void HideNativeModelBrowser(bool withSlideTransition) {
 				[g_browserNavController dismissViewControllerAnimated:!withSlideTransition completion:nil];
 				g_browserNavController = nil;
 			}
-			if (g_ipadBrowserSplitController) {
-				[g_ipadBrowserSplitController dismissViewControllerAnimated:!withSlideTransition completion:nil];
+			if (g_ipadBrowserHostController) {
+				[g_ipadBrowserHostController dismissViewControllerAnimated:!withSlideTransition completion:nil];
+				g_ipadBrowserHostController = nil;
 				g_ipadBrowserSplitController = nil;
 			}
 		});
