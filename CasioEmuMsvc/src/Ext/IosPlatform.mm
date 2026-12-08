@@ -525,7 +525,8 @@ static NSString* LocalizedSheetString(
 	NSString* text = [NSString stringWithUTF8String:_payload.c_str()] ?: @"";
 	_payloadView.text = text.length > 0 ? text : @"No QR payload captured yet.";
 	if (text.length > 0) {
-		CIFilter* filter = [CIFilter filterWithName:@"CIQRCodeGenerator"];
+		Class ciFilterCls = NSClassFromString(@"CIFilter");
+		CIFilter* filter = ciFilterCls ? [ciFilterCls filterWithName:@"CIQRCodeGenerator"] : nil;
 		[filter setValue:[text dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
 		[filter setValue:@"M" forKey:@"inputCorrectionLevel"];
 		CIImage* ci = filter.outputImage;
