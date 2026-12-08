@@ -2524,7 +2524,7 @@ StartupSelection sui_loop() {
 				casioemu::SaveModelInfoJson(path, mi);
 				for (auto& m : ui.models) {
 					if (m.path.string() == path) {
-						m.type = HardwareStartupFilter(mi.hardware_id);
+						m.type = casioemu::HardwareStartupFilter(mi.hardware_id);
 						if (!mi.interface_path.empty()) {
 							std::error_code ec;
 							std::filesystem::path ifacePath = std::filesystem::path(path) / mi.interface_path;
