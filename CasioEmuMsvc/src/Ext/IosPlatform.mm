@@ -11,6 +11,10 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <CoreText/CoreText.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <atomic>
+#include <cmath>
+#include <mutex>
 
 namespace casioemu::ios {
 
@@ -167,6 +171,7 @@ void ShareFile(const std::string& path) {
 
 
 static UIWindow* FindKeyUIWindow();
+static void SetUseIpadUi(bool enabled);
 
 bool IsSystemDarkMode() {
 	@autoreleasepool {
@@ -277,7 +282,40 @@ static UIVisualEffectView* g_nativeMenuPillContainer = nil;
 static NativeToolMenuCallbacks g_toolCallbacks;
 static casioemu::ios::NativeModelBrowserCallbacks g_browserCallbacks;
 static UINavigationController* g_browserNavController = nil;
+static UIViewController* g_ipadBrowserHostController = nil;
+static UISplitViewController* g_ipadBrowserSplitController = nil;
 static UINavigationController* g_onlineNavController = nil;
+static UIVisualEffectView* g_ipadQuickPillContainer = nil;
+static UIButton* g_ipadPauseButton = nil;
+static UIButton* g_ipadDockButton = nil;
+static UIButton* g_ipadSpeedButton = nil;
+static UIView* g_ipadSplitDivider = nil;
+static std::atomic<float> g_ipadSplitRatio{0.38f};
+static std::atomic<int> g_ipadCalcDockMode{0};
+static std::atomic<bool> g_useIpadUi{false};
+static std::once_flag g_ipadPrefsOnce;
+static std::atomic<bool> g_lastIpadStudioActive{false};
+static std::atomic<bool> g_ipadDividerDragging{false};
+
+static void EnsureIpadPrefsLoaded() {
+	std::call_once(g_ipadPrefsOnce, []() {
+		NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];
+		const bool nativeIpad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+		if ([defs objectForKey:@"CasioUseIpadUI"]) {
+			g_useIpadUi.store([defs boolForKey:@"CasioUseIpadUI"], std::memory_order_relaxed);
+		} else {
+			g_useIpadUi.store(nativeIpad, std::memory_order_relaxed);
+		}
+		if ([defs objectForKey:@"CasioIpadSplitRatio"]) {
+			float r = [defs floatForKey:@"CasioIpadSplitRatio"];
+			g_ipadSplitRatio.store(std::clamp(r, 0.25f, 0.60f), std::memory_order_relaxed);
+		}
+		if ([defs objectForKey:@"CasioIpadCalcDockMode"]) {
+			int m = static_cast<int>([defs integerForKey:@"CasioIpadCalcDockMode"]);
+			g_ipadCalcDockMode.store((m >= 0 && m <= 2) ? m : 0, std::memory_order_relaxed);
+		}
+	});
+}
 
 static UIWindow* g_transitionOverlayWindow = nil;
 static BOOL g_transitionSlideLeft = YES;
@@ -357,6 +395,28 @@ static UIImage* SafeSystemImage(NSString* primary, NSString* fallback) {
 	return img;
 }
 
+static UIButton* MakeNativeDropdownButton(NSString* title) {
+	UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
+	UIImageSymbolConfiguration* cfg = [UIImageSymbolConfiguration configurationWithPointSize:12.0 weight:UIImageSymbolWeightSemibold];
+	UIImage* chev = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:cfg];
+	if (@available(iOS 15.0, *)) {
+		UIButtonConfiguration* bcfg = [UIButtonConfiguration plainButtonConfiguration];
+		bcfg.title = title;
+		bcfg.image = chev;
+		bcfg.imagePlacement = NSDirectionalRectEdgeTrailing;
+		bcfg.imagePadding = 5.0;
+		bcfg.contentInsets = NSDirectionalEdgeInsetsMake(4.0, 6.0, 4.0, 2.0);
+		btn.configuration = bcfg;
+	} else {
+		[btn setTitle:title forState:UIControlStateNormal];
+		[btn setImage:chev forState:UIControlStateNormal];
+		btn.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+		btn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+	}
+	[btn sizeToFit];
+	return btn;
+}
+
 static NSString* LocalizedSheetString(
     const char* key,
     const char* en,
@@ -414,21 +474,27 @@ static NSString* LocalizedSheetString(
 	[self dismissViewControllerAnimated:YES completion:nil];
 }
 
+- (NSInteger)logicalSection:(NSInteger)section {
+	return casioemu::ios::IsIpad() ? (section + 1) : section;
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
-	return 3;
+	return casioemu::ios::IsIpad() ? 2 : 3;
 }
 
 - (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
-	if (section == 0)
+	NSInteger sec = [self logicalSection:section];
+	if (sec == 0)
 		return LocalizedSheetString(nullptr, "Controls", "Điều khiển", "控制", "コントロール", "제어", "Управление", "Contrôles", "Steuerung", "Controles");
-	if (section == 1)
+	if (sec == 1)
 		return LocalizedSheetString(nullptr, "Debugger Tools", "Công cụ gỡ lỗi", "调试工具", "デバッグツール", "디버거 도구", "Инструменты отладки", "Outils de débogage", "Debugger-Werkzeuge", "Herramientas de depuración");
 	return LocalizedSheetString(nullptr, "Session", "Phiên", "会话", "セッション", "세션", "Сеанс", "Session", "Sitzung", "Sesión");
 }
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
-	if (section == 0) return 4;
-	if (section == 1) return static_cast<NSInteger>(casioemu::ios::g_toolCallbacks.toolNames.size());
+	NSInteger sec = [self logicalSection:section];
+	if (sec == 0) return 4;
+	if (sec == 1) return static_cast<NSInteger>(casioemu::ios::g_toolCallbacks.toolNames.size());
 	return 2;
 }
 
@@ -443,7 +509,8 @@ static NSString* LocalizedSheetString(
 	cell.imageView.tintColor = [UIColor systemBlueColor];
 	cell.imageView.image = nil;
 
-	if (indexPath.section == 0) {
+	NSInteger sec = [self logicalSection:indexPath.section];
+	if (sec == 0) {
 		if (indexPath.row == 0) {
 			bool paused = casioemu::ios::g_toolCallbacks.isPaused ? casioemu::ios::g_toolCallbacks.isPaused() : false;
 			cell.textLabel.text = paused
@@ -462,7 +529,7 @@ static NSString* LocalizedSheetString(
 			cell.textLabel.text = LocalizedSheetString("ScreenshotBtn", "Screenshot", "Chụp màn hình", "截屏", "スクリーンショット", "스크린샷", "Снимок экрана", "Capture d'écran", "Screenshot", "Captura de pantalla");
 			cell.imageView.image = [UIImage systemImageNamed:@"camera.fill"];
 		}
-	} else if (indexPath.section == 1) {
+	} else if (sec == 1) {
 		int idx = static_cast<int>(indexPath.row);
 		if (idx >= 0 && idx < static_cast<int>(casioemu::ios::g_toolCallbacks.toolNames.size())) {
 			cell.textLabel.text = [NSString stringWithUTF8String:casioemu::ios::g_toolCallbacks.toolNames[idx].c_str()] ?: @"Tool";
@@ -485,9 +552,11 @@ static NSString* LocalizedSheetString(
 
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	if (indexPath.section == 0) {
+	NSInteger sec = [self logicalSection:indexPath.section];
+	if (sec == 0) {
 		if (indexPath.row == 0 && casioemu::ios::g_toolCallbacks.togglePause) {
 			casioemu::ios::g_toolCallbacks.togglePause();
+			casioemu::ios::RefreshIpadQuickPill();
 			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 		} else if (indexPath.row == 1 && casioemu::ios::g_toolCallbacks.cycleSpeedMode) {
 			casioemu::ios::g_toolCallbacks.cycleSpeedMode();
@@ -500,7 +569,7 @@ static NSString* LocalizedSheetString(
 				casioemu::ios::g_toolCallbacks.takeScreenshot();
 			}];
 		}
-	} else if (indexPath.section == 1) {
+	} else if (sec == 1) {
 		int idx = static_cast<int>(indexPath.row);
 		if (casioemu::ios::g_toolCallbacks.toggleTool) {
 			casioemu::ios::g_toolCallbacks.toggleTool(idx);
@@ -625,11 +694,29 @@ static NSString* LocalizedSheetString(
 			[sw addTarget:self action:@selector(onToggleLimitSpeed:) forControlEvents:UIControlEventValueChanged];
 			cell.accessoryView = sw;
 		} else {
-			cell.textLabel.text = LocalizedSheetString(nullptr, "Use Classic ImGui UI", "Dùng giao diện ImGui cũ", "使用经典 ImGui 界面", "従来の ImGui UI を使用", "클래식 ImGui UI 사용", "Классический ImGui UI", "Interface ImGui classique", "Klassische ImGui-Oberfläche", "Usar interfaz ImGui clásica");
-			UISwitch* sw = [[UISwitch alloc] init];
-			sw.on = settings.useClassicUi;
-			[sw addTarget:self action:@selector(onToggleClassicUi:) forControlEvents:UIControlEventValueChanged];
-			cell.accessoryView = sw;
+			cell.textLabel.text = @"UI Style";
+			NSString* curTitle = settings.useClassicUi ? @"Classic (ImGui)"
+			    : (casioemu::ios::IsIpad() ? @"iPad" : @"iPhone");
+			UIButton* btn = MakeNativeDropdownButton(curTitle);
+			__weak CasioBrowserSettingsViewController* weakSelf = self;
+			UIAction* iphoneAct = [UIAction actionWithTitle:@"iPhone" image:[UIImage systemImageNamed:@"iphone"] identifier:nil handler:^(UIAction* a) {
+				CasioBrowserSettingsViewController* strongSelf = weakSelf;
+				if (strongSelf) [strongSelf applyUiStyle:0];
+			}];
+			if (!settings.useClassicUi && !casioemu::ios::IsIpad()) iphoneAct.state = UIMenuElementStateOn;
+			UIAction* ipadAct = [UIAction actionWithTitle:@"iPad" image:[UIImage systemImageNamed:@"ipad"] identifier:nil handler:^(UIAction* a) {
+				CasioBrowserSettingsViewController* strongSelf = weakSelf;
+				if (strongSelf) [strongSelf applyUiStyle:1];
+			}];
+			if (!settings.useClassicUi && casioemu::ios::IsIpad()) ipadAct.state = UIMenuElementStateOn;
+			UIAction* classicAct = [UIAction actionWithTitle:@"Classic (ImGui)" image:[UIImage systemImageNamed:@"terminal"] identifier:nil handler:^(UIAction* a) {
+				CasioBrowserSettingsViewController* strongSelf = weakSelf;
+				if (strongSelf) [strongSelf applyUiStyle:2];
+			}];
+			if (settings.useClassicUi) classicAct.state = UIMenuElementStateOn;
+			btn.menu = [UIMenu menuWithTitle:@"" children:@[iphoneAct, ipadAct, classicAct]];
+			btn.showsMenuAsPrimaryAction = YES;
+			cell.accessoryView = btn;
 		}
 	} else {
 		NSArray<NSString*>* item = _languages[indexPath.row];
@@ -657,13 +744,20 @@ static NSString* LocalizedSheetString(
 	tm.SaveSettings();
 }
 
-- (void)onToggleClassicUi:(UISwitch*)sender {
+- (void)applyUiStyle:(int)style {
 	auto& tm = ThemeManager::Instance();
-	tm.Settings().useClassicUi = sender.isOn;
-	tm.SaveSettings();
-	if (sender.isOn) {
+	if (style == 2) {
+		tm.Settings().useClassicUi = true;
+		tm.SaveSettings();
 		[self dismissViewControllerAnimated:YES completion:^{
 			casioemu::ios::HideNativeModelBrowser(false);
+		}];
+	} else {
+		tm.Settings().useClassicUi = false;
+		tm.SaveSettings();
+		casioemu::ios::SetUseIpadUi(style == 1);
+		[self dismissViewControllerAnimated:YES completion:^{
+			casioemu::ios::ShowNativeModelBrowser(casioemu::ios::g_browserCallbacks);
 		}];
 	}
 }
@@ -681,12 +775,20 @@ static NSString* LocalizedSheetString(
 		} else {
 			tm.SetDarkMode();
 		}
+		UIUserInterfaceStyle uiStyle = settings.followSystemTheme
+		    ? UIUserInterfaceStyleUnspecified
+		    : (settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
 		if (casioemu::ios::g_browserNavController) {
-			if (settings.followSystemTheme) {
-				casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
-			} else {
-				casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-			}
+			casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = uiStyle;
+		}
+		if (casioemu::ios::g_ipadBrowserHostController) {
+			casioemu::ios::g_ipadBrowserHostController.overrideUserInterfaceStyle = uiStyle;
+		}
+		if (casioemu::ios::g_ipadBrowserSplitController) {
+			casioemu::ios::g_ipadBrowserSplitController.overrideUserInterfaceStyle = uiStyle;
+		}
+		if (self.navigationController) {
+			self.navigationController.overrideUserInterfaceStyle = uiStyle;
 		}
 		[tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
 	} else if (indexPath.section == 2) {
@@ -799,18 +901,548 @@ static NSString* LocalizedSheetString(
 
 @end
 
+@interface CasioModelButtonsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelButtonsViewController {
+	casioemu::ios::NativeModelEntry _model;
+	casioemu::ios::NativeModelAdvancedConfig* _config;
+	void (^_onChange)(void);
+	UIScrollView* _previewScroll;
+	UIView* _canvasView;
+	UIImageView* _faceImageView;
+	NSMutableArray<UIButton*>* _overlayButtons;
+	UITableView* _listTable;
+	UIView* _inspectorView;
+	UITextField* _keyNameField;
+	UITextField* _kikoField;
+	UITextField* _xField;
+	UITextField* _yField;
+	UITextField* _wField;
+	UITextField* _hField;
+	UILabel* _boardNoteLabel;
+	NSInteger _selectedIndex;
+	BOOL _showingList;
+	CGFloat _canvasW;
+	CGFloat _canvasH;
+}
+
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange {
+	self = [super init];
+	if (self) {
+		_model = model;
+		_config = config;
+		_onChange = [onChange copy];
+		_selectedIndex = (config && !config->buttons.empty()) ? 0 : -1;
+		_overlayButtons = [NSMutableArray array];
+		_showingList = NO;
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Button Editor";
+	self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
+
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+	    initWithImage:[UIImage systemImageNamed:@"list.bullet"]
+	            style:UIBarButtonItemStylePlain
+	           target:self
+	           action:@selector(onToggleList)];
+
+	UIImage* faceImg = nil;
+	if (!_model.interfaceImagePath.empty()) {
+		NSString* p = [NSString stringWithUTF8String:_model.interfaceImagePath.c_str()];
+		if (p && ![[p lowercaseString] hasSuffix:@".svg"]) {
+			faceImg = [UIImage imageWithContentsOfFile:p];
+		}
+	}
+	int srcX = 0, srcY = 0, srcW = 0, srcH = 0;
+	int dstW = 0, dstH = 0;
+	if (_config) {
+		dstW = _config->interfaceWidth;
+		dstH = _config->interfaceHeight;
+		for (const auto& sp : _config->sprites) {
+			if (sp.name == "rsd_interface") {
+				srcX = sp.sx; srcY = sp.sy; srcW = sp.sw; srcH = sp.sh;
+				if (sp.dw > 0) dstW = sp.dw;
+				if (sp.dh > 0) dstH = sp.dh;
+				break;
+			}
+		}
+	}
+	if (faceImg && faceImg.CGImage && srcW > 0 && srcH > 0) {
+		CGRect cropRect = CGRectMake(srcX * faceImg.scale, srcY * faceImg.scale, srcW * faceImg.scale, srcH * faceImg.scale);
+		CGImageRef cropped = CGImageCreateWithImageInRect(faceImg.CGImage, cropRect);
+		if (cropped) {
+			faceImg = [UIImage imageWithCGImage:cropped scale:faceImg.scale orientation:faceImg.imageOrientation];
+			CGImageRelease(cropped);
+		}
+	}
+	_canvasW = (dstW > 0) ? dstW : (faceImg ? faceImg.size.width : 400.0);
+	_canvasH = (dstH > 0) ? dstH : (faceImg ? faceImg.size.height : 700.0);
+	if (_canvasW <= 0) _canvasW = 400.0;
+	if (_canvasH <= 0) _canvasH = 700.0;
+
+	_previewScroll = [[UIScrollView alloc] init];
+	_previewScroll.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+	_previewScroll.layer.cornerRadius = 12.0;
+	_previewScroll.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:_previewScroll];
+
+	_canvasView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, _canvasW, _canvasH)];
+	[_previewScroll addSubview:_canvasView];
+
+	_faceImageView = [[UIImageView alloc] initWithFrame:_canvasView.bounds];
+	_faceImageView.contentMode = UIViewContentModeScaleToFill;
+	_faceImageView.image = faceImg;
+	if (!faceImg) {
+		_faceImageView.backgroundColor = [UIColor tertiarySystemGroupedBackgroundColor];
+	}
+	[_canvasView addSubview:_faceImageView];
+
+	_inspectorView = [[UIView alloc] init];
+	_inspectorView.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+	_inspectorView.layer.cornerRadius = 12.0;
+	_inspectorView.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:_inspectorView];
+
+	_listTable = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+	_listTable.dataSource = self;
+	_listTable.delegate = self;
+	_listTable.hidden = YES;
+	_listTable.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:_listTable];
+
+	[self buildInspector];
+	[self rebuildOverlays];
+	[self syncInspectorFromSelection];
+
+	UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
+	[NSLayoutConstraint activateConstraints:@[
+		[_previewScroll.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
+		[_previewScroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12.0],
+		[_previewScroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12.0],
+		[_previewScroll.bottomAnchor constraintEqualToAnchor:_inspectorView.topAnchor constant:-10.0],
+
+		[_inspectorView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12.0],
+		[_inspectorView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12.0],
+		[_inspectorView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-10.0],
+
+		[_listTable.topAnchor constraintEqualToAnchor:safe.topAnchor],
+		[_listTable.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+		[_listTable.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+		[_listTable.bottomAnchor constraintEqualToAnchor:_inspectorView.topAnchor constant:-8.0]
+	]];
+}
+
+- (void)viewDidLayoutSubviews {
+	[super viewDidLayoutSubviews];
+	CGSize avail = _previewScroll.bounds.size;
+	if (avail.width > 10 && avail.height > 10) {
+		CGFloat scale = MIN((avail.width - 16.0) / _canvasW, (avail.height - 16.0) / _canvasH);
+		if (scale <= 0) scale = 1.0;
+		_canvasView.transform = CGAffineTransformIdentity;
+		_canvasView.frame = CGRectMake(0, 0, _canvasW * scale, _canvasH * scale);
+		_faceImageView.frame = _canvasView.bounds;
+		_previewScroll.contentSize = _canvasView.bounds.size;
+		CGFloat ox = MAX(0.0, (avail.width - _canvasView.bounds.size.width) * 0.5);
+		CGFloat oy = MAX(0.0, (avail.height - _canvasView.bounds.size.height) * 0.5);
+		_canvasView.center = CGPointMake(ox + _canvasView.bounds.size.width * 0.5, oy + _canvasView.bounds.size.height * 0.5);
+		[self layoutOverlaysForScale:scale];
+	}
+}
+
+- (UITextField*)makeInspectorField:(NSString*)ph numeric:(BOOL)num {
+	UITextField* tf = [[UITextField alloc] init];
+	tf.borderStyle = UITextBorderStyleRoundedRect;
+	tf.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightRegular];
+	tf.placeholder = ph;
+	tf.delegate = self;
+	tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	tf.autocorrectionType = UITextAutocorrectionTypeNo;
+	if (num) tf.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+	[tf addTarget:self action:@selector(onFieldChanged:) forControlEvents:UIControlEventEditingChanged];
+	return tf;
+}
+
+- (void)buildInspector {
+	UIStackView* root = [[UIStackView alloc] init];
+	root.axis = UILayoutConstraintAxisVertical;
+	root.spacing = 8.0;
+	root.translatesAutoresizingMaskIntoConstraints = NO;
+	[_inspectorView addSubview:root];
+	[NSLayoutConstraint activateConstraints:@[
+		[root.topAnchor constraintEqualToAnchor:_inspectorView.topAnchor constant:10.0],
+		[root.bottomAnchor constraintEqualToAnchor:_inspectorView.bottomAnchor constant:-10.0],
+		[root.leadingAnchor constraintEqualToAnchor:_inspectorView.leadingAnchor constant:12.0],
+		[root.trailingAnchor constraintEqualToAnchor:_inspectorView.trailingAnchor constant:-12.0]
+	]];
+
+	_keyNameField = [self makeInspectorField:@"Key Name" numeric:NO];
+	_kikoField = [self makeInspectorField:@"KIKO (0x..)" numeric:NO];
+	UIStackView* row1 = [[UIStackView alloc] initWithArrangedSubviews:@[_keyNameField, _kikoField]];
+	row1.axis = UILayoutConstraintAxisHorizontal;
+	row1.spacing = 8.0;
+	[_kikoField.widthAnchor constraintEqualToConstant:105.0].active = YES;
+	[root addArrangedSubview:row1];
+
+	_xField = [self makeInspectorField:@"X" numeric:YES];
+	_yField = [self makeInspectorField:@"Y" numeric:YES];
+	_wField = [self makeInspectorField:@"W" numeric:YES];
+	_hField = [self makeInspectorField:@"H" numeric:YES];
+	UIStackView* row2 = [[UIStackView alloc] initWithArrangedSubviews:@[_xField, _yField, _wField, _hField]];
+	row2.axis = UILayoutConstraintAxisHorizontal;
+	row2.distribution = UIStackViewDistributionFillEqually;
+	row2.spacing = 6.0;
+	[root addArrangedSubview:row2];
+
+	_boardNoteLabel = [[UILabel alloc] init];
+	_boardNoteLabel.text = @"Button geometry is read from board.svg.";
+	_boardNoteLabel.font = [UIFont systemFontOfSize:12.0];
+	_boardNoteLabel.textColor = [UIColor secondaryLabelColor];
+	_boardNoteLabel.hidden = !(_config && _config->isBoardModel);
+	row2.hidden = (_config && _config->isBoardModel);
+	[root addArrangedSubview:_boardNoteLabel];
+}
+
+- (void)rebuildOverlays {
+	for (UIButton* b in _overlayButtons) [b removeFromSuperview];
+	[_overlayButtons removeAllObjects];
+	if (!_config) return;
+	for (NSInteger i = 0; i < static_cast<NSInteger>(_config->buttons.size()); ++i) {
+		UIButton* btn = [UIButton buttonWithType:UIButtonTypeCustom];
+		btn.tag = i;
+		btn.layer.borderWidth = 1.5;
+		btn.layer.cornerRadius = 3.0;
+		[btn addTarget:self action:@selector(onTapOverlay:) forControlEvents:UIControlEventTouchUpInside];
+		[_canvasView addSubview:btn];
+		[_overlayButtons addObject:btn];
+	}
+	[self updateOverlayColors];
+}
+
+- (void)layoutOverlaysForScale:(CGFloat)scale {
+	if (!_config) return;
+	for (NSInteger i = 0; i < static_cast<NSInteger>(_overlayButtons.count) && i < static_cast<NSInteger>(_config->buttons.size()); ++i) {
+		const auto& b = _config->buttons[i];
+		_overlayButtons[i].frame = CGRectMake(b.x * scale, b.y * scale, MAX(8.0, b.w * scale), MAX(8.0, b.h * scale));
+	}
+}
+
+- (void)updateOverlayColors {
+	for (NSInteger i = 0; i < static_cast<NSInteger>(_overlayButtons.count); ++i) {
+		BOOL sel = (i == _selectedIndex);
+		_overlayButtons[i].layer.borderColor = (sel ? [UIColor systemBlueColor] : [[UIColor systemGreenColor] colorWithAlphaComponent:0.75]).CGColor;
+		_overlayButtons[i].backgroundColor = sel ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.28] : [[UIColor systemGreenColor] colorWithAlphaComponent:0.10];
+	}
+}
+
+- (void)onTapOverlay:(UIButton*)sender {
+	_selectedIndex = sender.tag;
+	[self updateOverlayColors];
+	[self syncInspectorFromSelection];
+}
+
+- (void)onToggleList {
+	_showingList = !_showingList;
+	_listTable.hidden = !_showingList;
+	_previewScroll.hidden = _showingList;
+	if (_showingList) [_listTable reloadData];
+}
+
+- (void)syncInspectorFromSelection {
+	if (!_config || _selectedIndex < 0 || _selectedIndex >= static_cast<NSInteger>(_config->buttons.size())) return;
+	const auto& b = _config->buttons[_selectedIndex];
+	_keyNameField.text = [NSString stringWithUTF8String:b.keyname.c_str()] ?: @"";
+	_kikoField.text = [NSString stringWithFormat:@"0x%X", b.kiko];
+	_xField.text = [NSString stringWithFormat:@"%d", b.x];
+	_yField.text = [NSString stringWithFormat:@"%d", b.y];
+	_wField.text = [NSString stringWithFormat:@"%d", b.w];
+	_hField.text = [NSString stringWithFormat:@"%d", b.h];
+}
+
+- (void)onFieldChanged:(UITextField*)sender {
+	if (!_config || _selectedIndex < 0 || _selectedIndex >= static_cast<NSInteger>(_config->buttons.size())) return;
+	auto& b = _config->buttons[_selectedIndex];
+	b.keyname = std::string([(_keyNameField.text ?: @"") UTF8String]);
+	const char* kStr = [(_kikoField.text ?: @"0") UTF8String];
+	b.kiko = static_cast<int>(strtol(kStr, nullptr, 16));
+	if (!_config->isBoardModel) {
+		b.x = [_xField.text intValue];
+		b.y = [_yField.text intValue];
+		b.w = MAX(1, [_wField.text intValue]);
+		b.h = MAX(1, [_hField.text intValue]);
+		[self viewDidLayoutSubviews];
+	}
+	if (_onChange) _onChange();
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField*)textField {
+	[textField resignFirstResponder];
+	return YES;
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	return _config ? static_cast<NSInteger>(_config->buttons.size()) : 0;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"BtnCell"];
+	if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"BtnCell"];
+	const auto& b = _config->buttons[indexPath.row];
+	cell.textLabel.text = b.keyname.empty() ? [NSString stringWithFormat:@"Button %ld", (long)indexPath.row] : [NSString stringWithUTF8String:b.keyname.c_str()];
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"0x%X", b.kiko];
+	cell.accessoryType = (indexPath.row == _selectedIndex) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	_selectedIndex = indexPath.row;
+	[self updateOverlayColors];
+	[self syncInspectorFromSelection];
+	[self onToggleList];
+}
+@end
+
+@interface CasioModelSpriteDetailViewController : UITableViewController
+- (instancetype)initWithSprite:(casioemu::ios::NativeSpriteEntry*)sprite
+                     imagePath:(const std::string&)imagePath
+                      onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelSpriteDetailViewController {
+	casioemu::ios::NativeSpriteEntry* _sprite;
+	std::string _imagePath;
+	void (^_onChange)(void);
+	UITextField* _fields[8];
+}
+
+- (instancetype)initWithSprite:(casioemu::ios::NativeSpriteEntry*)sprite
+                     imagePath:(const std::string&)imagePath
+                      onChange:(void (^)(void))onChange {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		_sprite = sprite;
+		_imagePath = imagePath;
+		_onChange = [onChange copy];
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = _sprite ? ([NSString stringWithUTF8String:_sprite->name.c_str()] ?: @"Sprite") : @"Sprite";
+	self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+	int vals[8] = {
+		_sprite ? _sprite->sx : 0, _sprite ? _sprite->sy : 0, _sprite ? _sprite->sw : 0, _sprite ? _sprite->sh : 0,
+		_sprite ? _sprite->dx : 0, _sprite ? _sprite->dy : 0, _sprite ? _sprite->dw : 0, _sprite ? _sprite->dh : 0
+	};
+	for (int i = 0; i < 8; ++i) {
+		UITextField* tf = [[UITextField alloc] init];
+		tf.text = [NSString stringWithFormat:@"%d", vals[i]];
+		tf.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+		tf.textAlignment = NSTextAlignmentRight;
+		tf.tag = i;
+		tf.translatesAutoresizingMaskIntoConstraints = NO;
+		[tf addTarget:self action:@selector(onValChanged:) forControlEvents:UIControlEventEditingChanged];
+		_fields[i] = tf;
+	}
+}
+
+- (void)onValChanged:(UITextField*)sender {
+	if (!_sprite) return;
+	int v = [sender.text intValue];
+	switch (sender.tag) {
+		case 0: _sprite->sx = v; break;
+		case 1: _sprite->sy = v; break;
+		case 2: _sprite->sw = v; break;
+		case 3: _sprite->sh = v; break;
+		case 4: _sprite->dx = v; break;
+		case 5: _sprite->dy = v; break;
+		case 6: _sprite->dw = v; break;
+		case 7: _sprite->dh = v; break;
+	}
+	if (_onChange) _onChange();
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView { return 2; }
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+	return (section == 0) ? @"Source Rect" : @"Dest Rect";
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section { return 4; }
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	NSArray<NSString*>* titles = (indexPath.section == 0)
+	    ? @[@"Src X", @"Src Y", @"Src W", @"Src H"]
+	    : @[@"Dest X", @"Dest Y", @"Dest W", @"Dest H"];
+	cell.textLabel.text = titles[indexPath.row];
+	UITextField* tf = _fields[indexPath.section * 4 + indexPath.row];
+	[tf removeFromSuperview];
+	[cell.contentView addSubview:tf];
+	[NSLayoutConstraint activateConstraints:@[
+		[tf.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+		[tf.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[tf.widthAnchor constraintEqualToConstant:110.0]
+	]];
+	return cell;
+}
+@end
+
+@interface CasioModelSpritesViewController : UITableViewController
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelSpritesViewController {
+	casioemu::ios::NativeModelEntry _model;
+	casioemu::ios::NativeModelAdvancedConfig* _config;
+	void (^_onChange)(void);
+}
+
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		_model = model;
+		_config = config;
+		_onChange = [onChange copy];
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Sprites Editor";
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+	[super viewWillAppear:animated];
+	[self.tableView reloadData];
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	return _config ? static_cast<NSInteger>(_config->sprites.size()) : 0;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"SpCell"];
+	if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"SpCell"];
+	const auto& sp = _config->sprites[indexPath.row];
+	cell.textLabel.text = [NSString stringWithUTF8String:sp.name.c_str()] ?: @"Sprite";
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"Src(%d,%d,%d,%d) -> Dest(%d,%d,%d,%d)", sp.sx, sp.sy, sp.sw, sp.sh, sp.dx, sp.dy, sp.dw, sp.dh];
+	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	CasioModelSpriteDetailViewController* vc = [[CasioModelSpriteDetailViewController alloc]
+	    initWithSprite:&_config->sprites[indexPath.row]
+	         imagePath:_model.interfaceImagePath
+	          onChange:_onChange];
+	[self.navigationController pushViewController:vc animated:YES];
+}
+@end
+
+@interface CasioModelStatusViewController : UITableViewController
+- (instancetype)initWithConfig:(casioemu::ios::NativeModelAdvancedConfig*)config onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelStatusViewController {
+	casioemu::ios::NativeModelAdvancedConfig* _config;
+	void (^_onChange)(void);
+}
+
+- (instancetype)initWithConfig:(casioemu::ios::NativeModelAdvancedConfig*)config onChange:(void (^)(void))onChange {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		_config = config;
+		_onChange = [onChange copy];
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Status Sprite Indexes";
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	return _config ? static_cast<NSInteger>(_config->statusIndexes.size()) : 0;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	const auto& st = _config->statusIndexes[indexPath.row];
+	cell.textLabel.text = [NSString stringWithUTF8String:st.name.c_str()] ?: @"Status";
+	UIStepper* stepper = [[UIStepper alloc] init];
+	stepper.minimumValue = 0;
+	stepper.maximumValue = 255;
+	stepper.value = st.index;
+	stepper.tag = indexPath.row;
+	[stepper addTarget:self action:@selector(onStepperChanged:) forControlEvents:UIControlEventValueChanged];
+	UILabel* valLbl = [[UILabel alloc] init];
+	valLbl.text = [NSString stringWithFormat:@"%d", st.index];
+	valLbl.font = [UIFont monospacedSystemFontOfSize:14.0 weight:UIFontWeightSemibold];
+	valLbl.translatesAutoresizingMaskIntoConstraints = NO;
+	stepper.translatesAutoresizingMaskIntoConstraints = NO;
+	[cell.contentView addSubview:valLbl];
+	[cell.contentView addSubview:stepper];
+	[NSLayoutConstraint activateConstraints:@[
+		[stepper.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+		[stepper.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[valLbl.trailingAnchor constraintEqualToAnchor:stepper.leadingAnchor constant:-10.0],
+		[valLbl.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor]
+	]];
+	return cell;
+}
+
+- (void)onStepperChanged:(UIStepper*)sender {
+	if (!_config || sender.tag < 0 || sender.tag >= static_cast<NSInteger>(_config->statusIndexes.size())) return;
+	_config->statusIndexes[sender.tag].index = static_cast<int>(sender.value);
+	[self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:sender.tag inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
+	if (_onChange) _onChange();
+}
+@end
+
 @interface CasioModelEditViewController : UITableViewController
 - (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model onSaved:(void (^)(void))onSaved;
 @end
 
 @implementation CasioModelEditViewController {
 	casioemu::ios::NativeModelEntry _model;
+	casioemu::ios::NativeModelAdvancedConfig _adv;
+	BOOL _hasAdv;
+	BOOL _showAdvanced;
 	UITextField* _nameField;
 	UITextField* _clockField;
 	UISwitch* _realHwSwitch;
 	UISwitch* _sampleRomSwitch;
 	UISwitch* _newScreenSwitch;
 	UISwitch* _legacyKoSwitch;
+	UITextField* _ifaceField;
+	UITextField* _romField;
+	UITextField* _flashField;
+	UISlider* _csrSlider;
+	UILabel* _csrLabel;
+	UISlider* _pdSlider;
+	UILabel* _pdLabel;
+	UIColorWell* _inkColorWell;
 	void (^_onSaved)(void);
 }
 
@@ -819,8 +1451,24 @@ static NSString* LocalizedSheetString(
 	if (self) {
 		_model = model;
 		_onSaved = [onSaved copy];
+		_hasAdv = NO;
+		_showAdvanced = NO;
+		if (casioemu::ios::g_browserCallbacks.getModelAdvancedConfig) {
+			_hasAdv = casioemu::ios::g_browserCallbacks.getModelAdvancedConfig(_model.path, _adv);
+		}
 	}
 	return self;
+}
+
+- (UITextField*)makeTextField:(const std::string&)val placeholder:(NSString*)ph {
+	UITextField* tf = [[UITextField alloc] init];
+	tf.translatesAutoresizingMaskIntoConstraints = NO;
+	tf.text = [NSString stringWithUTF8String:val.c_str()] ?: @"";
+	tf.placeholder = ph;
+	tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	tf.autocorrectionType = UITextAutocorrectionTypeNo;
+	tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+	return tf;
 }
 
 - (void)viewDidLoad {
@@ -830,10 +1478,8 @@ static NSString* LocalizedSheetString(
 	self.tableView.estimatedRowHeight = 44.0;
 	self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
 
-	_nameField = [[UITextField alloc] init];
-	_nameField.translatesAutoresizingMaskIntoConstraints = NO;
-	_nameField.text = [NSString stringWithUTF8String:_model.name.c_str()] ?: @"";
-	_nameField.clearButtonMode = UITextFieldViewModeWhileEditing;
+	_nameField = [self makeTextField:_model.name placeholder:@"Model Name"];
+	_nameField.autocapitalizationType = UITextAutocapitalizationTypeSentences;
 	_nameField.returnKeyType = UIReturnKeyDone;
 
 	_clockField = [[UITextField alloc] init];
@@ -854,10 +1500,75 @@ static NSString* LocalizedSheetString(
 	_legacyKoSwitch = [[UISwitch alloc] init];
 	_legacyKoSwitch.on = _model.legacyKo;
 
+	_ifaceField = [self makeTextField:_adv.interfacePath placeholder:@"face.png / face.svg"];
+	_romField = [self makeTextField:_adv.romPath placeholder:@"rom.bin"];
+	_flashField = [self makeTextField:_adv.flashPath placeholder:@"spif.bin (optional)"];
+
+	_csrSlider = [[UISlider alloc] init];
+	_csrSlider.minimumValue = 0.0f;
+	_csrSlider.maximumValue = 15.0f;
+	_csrSlider.value = static_cast<float>(_adv.csrMask & 0xF);
+	_csrSlider.translatesAutoresizingMaskIntoConstraints = NO;
+	[_csrSlider addTarget:self action:@selector(onCsrChanged:) forControlEvents:UIControlEventValueChanged];
+	_csrLabel = [[UILabel alloc] init];
+	_csrLabel.font = [UIFont monospacedSystemFontOfSize:14.0 weight:UIFontWeightSemibold];
+	_csrLabel.text = [NSString stringWithFormat:@"0x%X", _adv.csrMask & 0xF];
+	_csrLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+	_pdSlider = [[UISlider alloc] init];
+	_pdSlider.minimumValue = 0.0f;
+	_pdSlider.maximumValue = 15.0f;
+	_pdSlider.value = static_cast<float>(_adv.pdValue & 0xF);
+	_pdSlider.translatesAutoresizingMaskIntoConstraints = NO;
+	[_pdSlider addTarget:self action:@selector(onPdChanged:) forControlEvents:UIControlEventValueChanged];
+	_pdLabel = [[UILabel alloc] init];
+	_pdLabel.font = [UIFont monospacedSystemFontOfSize:14.0 weight:UIFontWeightSemibold];
+	_pdLabel.text = [NSString stringWithFormat:@"0x%X", _adv.pdValue & 0xF];
+	_pdLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+	_inkColorWell = [[UIColorWell alloc] init];
+	_inkColorWell.supportsAlpha = NO;
+	_inkColorWell.selectedColor = [UIColor colorWithRed:_adv.inkR / 255.0 green:_adv.inkG / 255.0 blue:_adv.inkB / 255.0 alpha:1.0];
+
 	NSString* cancelTitle = LocalizedSheetString(nullptr, "Cancel", "Hủy", "取消", "キャンセル", "취소", "Отмена", "Annuler", "Abbrechen", "Cancelar");
 	NSString* saveTitle = LocalizedSheetString(nullptr, "Save", "Lưu", "保存", "保存", "저장", "Сохранить", "Enregistrer", "Speichern", "Guardar");
 	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:cancelTitle style:UIBarButtonItemStylePlain target:self action:@selector(onCancel)];
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:saveTitle style:UIBarButtonItemStyleDone target:self action:@selector(onSave)];
+}
+
+- (void)onCsrChanged:(UISlider*)sender {
+	int v = static_cast<int>(lroundf(sender.value));
+	sender.value = static_cast<float>(v);
+	_adv.csrMask = static_cast<unsigned short>(v & 0xF);
+	_csrLabel.text = [NSString stringWithFormat:@"0x%X", _adv.csrMask];
+}
+
+- (void)onPdChanged:(UISlider*)sender {
+	int v = static_cast<int>(lroundf(sender.value));
+	sender.value = static_cast<float>(v);
+	_adv.pdValue = static_cast<unsigned char>(v & 0xF);
+	_pdLabel.text = [NSString stringWithFormat:@"0x%X", _adv.pdValue];
+}
+
+- (BOOL)isEsHardware {
+	return _adv.hardwareId == 3;
+}
+
+- (NSString*)hardwareNameForId:(unsigned short)hwId {
+	switch (hwId) {
+		case 3: return @"ES(P)";
+		case 4: return @"CWX";
+		case 5: return @"CWII";
+		case 6: return @"Fx5800p";
+		case 7: return @"TI MathPrint";
+		case 8: return @"SolarII";
+		case 9: return @"EPS6800";
+		case 10: return @"EPS6009";
+		case 11: return @"EPS9500";
+		case 12: return @"EPS6800_W192";
+		case 13: return @"TI MultiView";
+		default: return @"ES(P)";
+	}
 }
 
 - (void)onCancel {
@@ -870,8 +1581,8 @@ static NSString* LocalizedSheetString(
 	if (newName.length == 0) return;
 	NSString* clockStr = [_clockField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
 	std::string clockHz = (clockStr.length > 0) ? std::string([clockStr UTF8String]) : "";
+	std::string err;
 	if (casioemu::ios::g_browserCallbacks.editModel) {
-		std::string err;
 		BOOL ok = casioemu::ios::g_browserCallbacks.editModel(
 		    _model.path,
 		    std::string([newName UTF8String]),
@@ -890,19 +1601,41 @@ static NSString* LocalizedSheetString(
 			return;
 		}
 	}
+	if (_hasAdv && casioemu::ios::g_browserCallbacks.saveModelAdvancedConfig) {
+		_adv.interfacePath = std::string([(_ifaceField.text ?: @"") UTF8String]);
+		_adv.romPath = std::string([(_romField.text ?: @"") UTF8String]);
+		_adv.flashPath = std::string([(_flashField.text ?: @"") UTF8String]);
+		CGFloat r = 0, g = 0, b = 0, a = 1;
+		if (_inkColorWell.selectedColor && [_inkColorWell.selectedColor getRed:&r green:&g blue:&b alpha:&a]) {
+			_adv.inkR = static_cast<unsigned char>(std::clamp(static_cast<int>(lround(r * 255.0)), 0, 255));
+			_adv.inkG = static_cast<unsigned char>(std::clamp(static_cast<int>(lround(g * 255.0)), 0, 255));
+			_adv.inkB = static_cast<unsigned char>(std::clamp(static_cast<int>(lround(b * 255.0)), 0, 255));
+		}
+		BOOL okAdv = casioemu::ios::g_browserCallbacks.saveModelAdvancedConfig(_model.path, _adv, err);
+		if (!okAdv) {
+			UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Error"
+			                                                               message:[NSString stringWithUTF8String:err.c_str()] ?: @"Failed to save advanced config"
+			                                                        preferredStyle:UIAlertControllerStyleAlert];
+			[alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+			[self presentViewController:alert animated:YES completion:nil];
+			return;
+		}
+	}
 	[self dismissViewControllerAnimated:YES completion:^{
 		if (_onSaved) _onSaved();
 	}];
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView { return 3; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView { return _hasAdv ? 4 : 3; }
 
 - (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
 	if (section == 0)
 		return LocalizedSheetString(nullptr, "Name", "Tên", "名称", "名前", "이름", "Название", "Nom", "Name", "Nombre");
 	if (section == 1)
 		return LocalizedSheetString(nullptr, "Clock Speed Override (Hz)", "Ép xung (Hz)", "时钟频率覆盖 (Hz)", "クロック周波数 (Hz)", "클럭 속도 오버라이드 (Hz)", "Частота (Гц)", "Fréquence d'horloge (Hz)", "Taktrate (Hz)", "Velocidad de reloj (Hz)");
-	return LocalizedSheetString(nullptr, "Options", "Tùy chọn", "选项", "オプション", "옵션", "Параметры", "Options", "Optionen", "Opciones");
+	if (section == 2)
+		return LocalizedSheetString(nullptr, "Options", "Tùy chọn", "选项", "オプション", "옵션", "Параметры", "Options", "Optionen", "Opciones");
+	return @"Advanced";
 }
 
 - (NSString*)tableView:(UITableView*)tableView titleForFooterInSection:(NSInteger)section {
@@ -913,7 +1646,58 @@ static NSString* LocalizedSheetString(
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0 || section == 1) return 1;
-	return 4;
+	if (section == 2) return 3;
+	if (!_showAdvanced) return 1;
+	return [self isEsHardware] ? 11 : 10;
+}
+
+- (NSInteger)advancedLogicalRow:(NSInteger)row {
+	// row 0 = expand/collapse header, 1..3 = paths, 4 = CSR, 5 = PD (ES only), then Hardware, Modern Status Bar, Ink Color
+	if (![self isEsHardware] && row >= 5) return row + 1;
+	return row;
+}
+
+- (void)embedField:(UITextField*)tf label:(NSString*)lbl inCell:(UITableViewCell*)cell {
+	UILabel* title = [[UILabel alloc] init];
+	title.text = lbl;
+	title.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+	title.textColor = [UIColor secondaryLabelColor];
+	title.translatesAutoresizingMaskIntoConstraints = NO;
+	[title setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+	[tf removeFromSuperview];
+	[cell.contentView addSubview:title];
+	[cell.contentView addSubview:tf];
+	[NSLayoutConstraint activateConstraints:@[
+		[title.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+		[title.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[tf.leadingAnchor constraintEqualToAnchor:title.trailingAnchor constant:10.0],
+		[tf.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+		[tf.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
+		[tf.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor]
+	]];
+}
+
+- (void)embedSlider:(UISlider*)slider valueLabel:(UILabel*)valLbl title:(NSString*)titleStr inCell:(UITableViewCell*)cell {
+	UILabel* title = [[UILabel alloc] init];
+	title.text = titleStr;
+	title.font = [UIFont systemFontOfSize:15.0];
+	title.translatesAutoresizingMaskIntoConstraints = NO;
+	[title setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+	[slider removeFromSuperview];
+	[valLbl removeFromSuperview];
+	[cell.contentView addSubview:title];
+	[cell.contentView addSubview:slider];
+	[cell.contentView addSubview:valLbl];
+	[NSLayoutConstraint activateConstraints:@[
+		[title.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+		[title.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[slider.leadingAnchor constraintEqualToAnchor:title.trailingAnchor constant:12.0],
+		[slider.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[valLbl.leadingAnchor constraintEqualToAnchor:slider.trailingAnchor constant:10.0],
+		[valLbl.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+		[valLbl.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[valLbl.widthAnchor constraintEqualToConstant:36.0]
+	]];
 }
 
 - (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
@@ -937,22 +1721,112 @@ static NSString* LocalizedSheetString(
 			[_clockField.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
 			[_clockField.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor]
 		]];
-	} else {
+	} else if (indexPath.section == 2) {
 		if (indexPath.row == 0) {
 			cell.textLabel.text = LocalizedSheetString(nullptr, "Real Hardware", "Máy thật", "真机 ROM", "実機 ROM", "실기 ROM", "Реальное железо", "Matériel réel", "Echte Hardware", "Hardware real");
 			cell.accessoryView = _realHwSwitch;
 		} else if (indexPath.row == 1) {
 			cell.textLabel.text = @"Sample ROM";
 			cell.accessoryView = _sampleRomSwitch;
-		} else if (indexPath.row == 2) {
-			cell.textLabel.text = @"New Render Method";
-			cell.accessoryView = _newScreenSwitch;
 		} else {
 			cell.textLabel.text = @"Legacy KO";
 			cell.accessoryView = _legacyKoSwitch;
 		}
+	} else {
+		NSInteger lrow = [self advancedLogicalRow:indexPath.row];
+		if (lrow == 0) {
+			cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+			cell.textLabel.text = _showAdvanced ? @"Hide Advanced Settings" : @"Show Advanced Settings";
+			cell.textLabel.textColor = [UIColor systemBlueColor];
+			cell.accessoryView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:(_showAdvanced ? @"chevron.down" : @"chevron.right")]];
+		} else if (lrow == 1) {
+			[self embedField:_ifaceField label:@"Interface" inCell:cell];
+		} else if (lrow == 2) {
+			[self embedField:_romField label:@"ROM" inCell:cell];
+		} else if (lrow == 3) {
+			[self embedField:_flashField label:@"Flash" inCell:cell];
+		} else if (lrow == 4) {
+			[self embedSlider:_csrSlider valueLabel:_csrLabel title:@"CSR Mask" inCell:cell];
+		} else if (lrow == 5) {
+			[self embedSlider:_pdSlider valueLabel:_pdLabel title:@"PD Value" inCell:cell];
+		} else if (lrow == 6) {
+			cell.textLabel.text = @"Hardware Type";
+			UIButton* hwBtn = MakeNativeDropdownButton([self hardwareNameForId:_adv.hardwareId]);
+			NSMutableArray<UIAction*>* actions = [NSMutableArray array];
+			__weak CasioModelEditViewController* weakSelf = self;
+			for (unsigned short hid = 3; hid <= 13; ++hid) {
+				UIAction* act = [UIAction actionWithTitle:[self hardwareNameForId:hid] image:nil identifier:nil handler:^(UIAction* a) {
+					CasioModelEditViewController* strongSelf = weakSelf;
+					if (!strongSelf) return;
+					strongSelf->_adv.hardwareId = hid;
+					[strongSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:3] withRowAnimation:UITableViewRowAnimationAutomatic];
+				}];
+				if (_adv.hardwareId == hid) act.state = UIMenuElementStateOn;
+				[actions addObject:act];
+			}
+			hwBtn.menu = [UIMenu menuWithTitle:@"" children:actions];
+			hwBtn.showsMenuAsPrimaryAction = YES;
+			cell.accessoryView = hwBtn;
+		} else if (lrow == 7) {
+			cell.textLabel.text = @"Modern Status Bar Rendering";
+			cell.accessoryView = _newScreenSwitch;
+		} else if (lrow == 8) {
+			cell.textLabel.text = @"Screen Foreground Color";
+			[_inkColorWell removeFromSuperview];
+			_inkColorWell.translatesAutoresizingMaskIntoConstraints = NO;
+			[cell.contentView addSubview:_inkColorWell];
+			[NSLayoutConstraint activateConstraints:@[
+				[_inkColorWell.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+				[_inkColorWell.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+				[_inkColorWell.widthAnchor constraintEqualToConstant:32.0],
+				[_inkColorWell.heightAnchor constraintEqualToConstant:32.0]
+			]];
+		} else if (lrow == 9) {
+			cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+			cell.textLabel.text = [NSString stringWithFormat:@"Button Editor (%zu)", _adv.buttons.size()];
+			cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+		} else {
+			cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+			cell.textLabel.text = _adv.isBoardModel
+			    ? [NSString stringWithFormat:@"Status Sprite Indexes (%zu)", _adv.statusIndexes.size()]
+			    : [NSString stringWithFormat:@"Sprites Editor (%zu)", _adv.sprites.size()];
+			cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+		}
 	}
 	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	if (indexPath.section != 3) return;
+	NSInteger lrow = [self advancedLogicalRow:indexPath.row];
+	if (lrow == 0) {
+		_showAdvanced = !_showAdvanced;
+		[tableView reloadSections:[NSIndexSet indexSetWithIndex:3] withRowAnimation:UITableViewRowAnimationAutomatic];
+	} else if (lrow == 9) {
+		__weak CasioModelEditViewController* weakSelf = self;
+		CasioModelButtonsViewController* vc = [[CasioModelButtonsViewController alloc]
+		    initWithModel:_model
+		           config:&_adv
+		         onChange:^{
+			         CasioModelEditViewController* s2 = weakSelf;
+			         if (s2) [s2.tableView reloadData];
+		         }];
+		[self.navigationController pushViewController:vc animated:YES];
+	} else if (lrow == 10) {
+		__weak CasioModelEditViewController* weakSelf = self;
+		void (^refresh)(void) = ^{
+			CasioModelEditViewController* s2 = weakSelf;
+			if (s2) [s2.tableView reloadData];
+		};
+		if (_adv.isBoardModel) {
+			CasioModelStatusViewController* vc = [[CasioModelStatusViewController alloc] initWithConfig:&_adv onChange:refresh];
+			[self.navigationController pushViewController:vc animated:YES];
+		} else {
+			CasioModelSpritesViewController* vc = [[CasioModelSpritesViewController alloc] initWithModel:_model config:&_adv onChange:refresh];
+			[self.navigationController pushViewController:vc animated:YES];
+		}
+	}
 }
 
 @end
@@ -1811,9 +2685,742 @@ static NSString* LocalizedSheetString(
 
 @end
 
+@interface CasioIpadSplitDividerView : UIView <UIPointerInteractionDelegate>
+@property (nonatomic, strong) UIView* handlePill;
+@end
+
+@implementation CasioIpadSplitDividerView
+- (instancetype)initWithFrame:(CGRect)frame {
+	self = [super initWithFrame:frame];
+	if (self) {
+		self.backgroundColor = [UIColor clearColor];
+		_handlePill = [[UIView alloc] init];
+		_handlePill.backgroundColor = [[UIColor labelColor] colorWithAlphaComponent:0.32];
+		_handlePill.layer.cornerRadius = 2.5;
+		_handlePill.translatesAutoresizingMaskIntoConstraints = NO;
+		[self addSubview:_handlePill];
+		[NSLayoutConstraint activateConstraints:@[
+			[_handlePill.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+			[_handlePill.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+			[_handlePill.widthAnchor constraintEqualToConstant:5.0],
+			[_handlePill.heightAnchor constraintEqualToConstant:44.0]
+		]];
+		UIPanGestureRecognizer* pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPan:)];
+		[self addGestureRecognizer:pan];
+		if (@available(iOS 13.4, *)) {
+			[self addInteraction:[[UIPointerInteraction alloc] initWithDelegate:self]];
+		}
+	}
+	return self;
+}
+
+- (void)onPan:(UIPanGestureRecognizer*)pan {
+	UIView* host = self.superview;
+	if (!host) return;
+	if (pan.state == UIGestureRecognizerStateBegan) {
+		casioemu::ios::g_ipadDividerDragging.store(true, std::memory_order_relaxed);
+		self.handlePill.backgroundColor = [UIColor systemBlueColor];
+	} else if (pan.state == UIGestureRecognizerStateChanged) {
+		CGPoint loc = [pan locationInView:host];
+		UIEdgeInsets safe = host.safeAreaInsets;
+		CGFloat safeW = MAX(240.0, host.bounds.size.width - safe.left - safe.right);
+		float ratio = static_cast<float>((loc.x - safe.left) / safeW);
+		ratio = std::clamp(ratio, 0.25f, 0.60f);
+		casioemu::ios::SetIpadSplitRatio(ratio);
+		CGFloat x = safe.left + safeW * ratio;
+		self.center = CGPointMake(x, self.center.y);
+	} else {
+		casioemu::ios::g_ipadDividerDragging.store(false, std::memory_order_relaxed);
+		self.handlePill.backgroundColor = [[UIColor labelColor] colorWithAlphaComponent:0.32];
+	}
+}
+
+- (UIPointerStyle*)pointerInteraction:(UIPointerInteraction*)interaction styleForRegion:(UIPointerRegion*)region API_AVAILABLE(ios(13.4)) {
+	UITargetedPreview* preview = [[UITargetedPreview alloc] initWithView:self.handlePill];
+	return [UIPointerStyle styleWithEffect:[UIPointerEffect effectWithPreview:preview]
+	                                  shape:[UIPointerShape shapeWithRoundedRect:self.handlePill.frame cornerRadius:2.5]];
+}
+@end
+
+typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
+	CasioIpadSidebarFilterAll = 0,
+	CasioIpadSidebarFilterRecent,
+	CasioIpadSidebarFilterRealHW,
+	CasioIpadSidebarFilterEmu,
+	CasioIpadSidebarFilterES,
+	CasioIpadSidebarFilterESP,
+	CasioIpadSidebarFilterCWX,
+	CasioIpadSidebarFilterCWII,
+	CasioIpadSidebarFilterFx5800p,
+	CasioIpadSidebarFilterTI,
+	CasioIpadSidebarFilterTIMV,
+	CasioIpadSidebarFilterSolarII,
+	CasioIpadSidebarFilterEPS6800,
+	CasioIpadSidebarFilterEPS6009,
+	CasioIpadSidebarFilterEPS9500,
+	CasioIpadSidebarFilterEPS6800W192
+};
+
+@interface CasioIpadModelGridCell : UICollectionViewCell <UIPointerInteractionDelegate>
+@property (nonatomic, strong) UIImageView* thumbView;
+@property (nonatomic, strong) UILabel* nameLabel;
+@property (nonatomic, strong) UILabel* metaLabel;
+@property (nonatomic, strong) UILabel* badgeLabel;
+@property (nonatomic, copy) NSString* representedImagePath;
+@end
+
+@implementation CasioIpadModelGridCell
+- (instancetype)initWithFrame:(CGRect)frame {
+	self = [super initWithFrame:frame];
+	if (self) {
+		self.contentView.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+		self.contentView.layer.cornerRadius = 14.0;
+		self.contentView.layer.borderWidth = 0.5;
+		self.contentView.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+		self.contentView.clipsToBounds = YES;
+
+		_thumbView = [[UIImageView alloc] init];
+		_thumbView.contentMode = UIViewContentModeScaleAspectFit;
+		_thumbView.backgroundColor = [UIColor tertiarySystemGroupedBackgroundColor];
+		_thumbView.translatesAutoresizingMaskIntoConstraints = NO;
+
+		_badgeLabel = [[UILabel alloc] init];
+		_badgeLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+		_badgeLabel.textColor = [UIColor whiteColor];
+		_badgeLabel.textAlignment = NSTextAlignmentCenter;
+		_badgeLabel.layer.cornerRadius = 6.0;
+		_badgeLabel.clipsToBounds = YES;
+		_badgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+		_nameLabel = [[UILabel alloc] init];
+		_nameLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+		_nameLabel.numberOfLines = 1;
+		_nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+		_metaLabel = [[UILabel alloc] init];
+		_metaLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
+		_metaLabel.textColor = [UIColor secondaryLabelColor];
+		_metaLabel.numberOfLines = 1;
+		_metaLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+		[self.contentView addSubview:_thumbView];
+		[self.contentView addSubview:_badgeLabel];
+		[self.contentView addSubview:_nameLabel];
+		[self.contentView addSubview:_metaLabel];
+
+		[NSLayoutConstraint activateConstraints:@[
+			[_thumbView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+			[_thumbView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
+			[_thumbView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
+			[_thumbView.heightAnchor constraintEqualToAnchor:self.contentView.heightAnchor multiplier:0.66],
+
+			[_badgeLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:8.0],
+			[_badgeLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8.0],
+			[_badgeLabel.heightAnchor constraintEqualToConstant:20.0],
+			[_badgeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:42.0],
+
+			[_nameLabel.topAnchor constraintEqualToAnchor:_thumbView.bottomAnchor constant:8.0],
+			[_nameLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:10.0],
+			[_nameLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-10.0],
+
+			[_metaLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:2.0],
+			[_metaLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:10.0],
+			[_metaLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-10.0]
+		]];
+
+		if (@available(iOS 13.4, *)) {
+			[self.contentView addInteraction:[[UIPointerInteraction alloc] initWithDelegate:self]];
+		}
+	}
+	return self;
+}
+
+- (UIPointerStyle*)pointerInteraction:(UIPointerInteraction*)interaction styleForRegion:(UIPointerRegion*)region API_AVAILABLE(ios(13.4)) {
+	UITargetedPreview* preview = [[UITargetedPreview alloc] initWithView:self.contentView];
+	return [UIPointerStyle styleWithEffect:[UIPointerLiftEffect effectWithPreview:preview] shape:nil];
+}
+@end
+
+@interface CasioIpadModelGridViewController : UICollectionViewController <UISearchResultsUpdating, UICollectionViewDelegateFlowLayout, UIDropInteractionDelegate>
+@property (nonatomic, assign) CasioIpadSidebarFilter activeFilter;
+@property (nonatomic, copy) void (^onModelsUpdated)(void);
+- (NSInteger)countForFilter:(CasioIpadSidebarFilter)filter;
+- (void)reloadModelList;
+- (void)focusSearch;
+- (void)updateLocalizedChrome;
+- (void)onTapOnline;
+- (void)onTapSettings:(id)sender;
+@end
+
+@implementation CasioIpadModelGridViewController {
+	std::vector<casioemu::ios::NativeModelEntry> _allModels;
+	std::vector<casioemu::ios::NativeModelEntry> _filteredModels;
+	UISearchController* _searchController;
+	UILabel* _emptyLabel;
+	NSCache<NSString*, UIImage*>* _thumbCache;
+	dispatch_queue_t _thumbQueue;
+	BOOL _checkedCopyright;
+}
+
+- (instancetype)init {
+	UICollectionViewFlowLayout* layout = [[UICollectionViewFlowLayout alloc] init];
+	layout.sectionInset = UIEdgeInsetsMake(16.0, 16.0, 24.0, 16.0);
+	layout.minimumInteritemSpacing = 14.0;
+	layout.minimumLineSpacing = 14.0;
+	self = [super initWithCollectionViewLayout:layout];
+	if (self) {
+		_activeFilter = CasioIpadSidebarFilterAll;
+		_thumbCache = [[NSCache alloc] init];
+		_thumbCache.countLimit = 80;
+		_thumbQueue = dispatch_queue_create("com.casioemu.ipad.thumbs", DISPATCH_QUEUE_CONCURRENT);
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.collectionView.backgroundColor = [UIColor systemGroupedBackgroundColor];
+	self.collectionView.alwaysBounceVertical = YES;
+	[self.collectionView registerClass:[CasioIpadModelGridCell class] forCellWithReuseIdentifier:@"CasioIpadModelGridCell"];
+
+	_searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
+	_searchController.searchResultsUpdater = self;
+	_searchController.obscuresBackgroundDuringPresentation = NO;
+	self.navigationItem.searchController = _searchController;
+	self.navigationItem.hidesSearchBarWhenScrolling = NO;
+	self.definesPresentationContext = YES;
+
+	UIRefreshControl* refresh = [[UIRefreshControl alloc] init];
+	[refresh addTarget:self action:@selector(onPullRefresh:) forControlEvents:UIControlEventValueChanged];
+	self.collectionView.refreshControl = refresh;
+
+	_emptyLabel = [[UILabel alloc] init];
+	_emptyLabel.textAlignment = NSTextAlignmentCenter;
+	_emptyLabel.numberOfLines = 0;
+	_emptyLabel.textColor = [UIColor secondaryLabelColor];
+	_emptyLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+	self.collectionView.backgroundView = _emptyLabel;
+
+	NSString* pkgTitle = LocalizedSheetString(nullptr, "Import Package (.package)", "Nhập gói (.package)", "导入机型包 (.package)", "パッケージを読み込む", "패키지 가져오기", "Импорт пакета", "Importer un paquet", "Paket importieren", "Importar paquete");
+	NSString* dirTitle = LocalizedSheetString(nullptr, "Import Model Folder", "Nhập thư mục máy tính", "导入机型文件夹", "モデルフォルダを読み込む", "모델 폴더 가져오기", "Импорт папки модели", "Importer un dossier", "Modellordner importieren", "Importar carpeta de modelo");
+	UIAction* pkgAction = [UIAction actionWithTitle:pkgTitle image:[UIImage systemImageNamed:@"doc.badge.plus"] identifier:nil handler:^(UIAction* a) {
+		if (casioemu::ios::g_browserCallbacks.importModel) casioemu::ios::g_browserCallbacks.importModel();
+	}];
+	UIAction* dirAction = [UIAction actionWithTitle:dirTitle image:[UIImage systemImageNamed:@"folder.badge.plus"] identifier:nil handler:^(UIAction* a) {
+		if (casioemu::ios::g_browserCallbacks.importFolder) casioemu::ios::g_browserCallbacks.importFolder();
+	}];
+	UIMenu* importMenu = [UIMenu menuWithTitle:@"" children:@[pkgAction, dirAction]];
+	UIBarButtonItem* addBtn = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd menu:importMenu];
+	UIBarButtonItem* onlineBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"icloud.and.arrow.down"] style:UIBarButtonItemStylePlain target:self action:@selector(onTapOnline)];
+	UIBarButtonItem* settingsBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gearshape"] style:UIBarButtonItemStylePlain target:self action:@selector(onTapSettings:)];
+	self.navigationItem.rightBarButtonItems = @[addBtn, onlineBtn, settingsBtn];
+
+	[self.collectionView addInteraction:[[UIDropInteraction alloc] initWithDelegate:self]];
+	[self updateLocalizedChrome];
+	[self reloadModelList];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+	[super viewDidAppear:animated];
+	if (!_checkedCopyright) {
+		_checkedCopyright = YES;
+		if (!std::filesystem::exists("hide_copyright_warn.flag")) {
+			NSString* title = LocalizedSheetString(nullptr, "Notice", "Lưu ý", "注意", "お知らせ", "알림", "Уведомление", "Avis", "Hinweis", "Aviso");
+			NSString* msg = LocalizedSheetString(nullptr,
+			    "nX-U8EmuiOS is an open-source calculator emulator. Please use only legally dumped ROMs and resources that you own.",
+			    "nX-U8EmuiOS là trình giả lập máy tính mã nguồn mở. Vui lòng chỉ sử dụng ROM và tài nguyên hợp pháp mà bạn sở hữu.",
+			    "nX-U8EmuiOS 是一款开源计算器模拟器。请仅使用您合法拥有的 ROM 与资源。",
+			    "nX-U8EmuiOS はオープンソースの電卓エミュレータです。ご自身が合法的に所有する ROM のみをご利用ください。",
+			    "nX-U8EmuiOS는 오픈소스 계산기 에뮬레이터입니다. 합법적으로 소유한 ROM만 사용해 주세요.",
+			    "nX-U8EmuiOS — эмулятор с открытым исходным кодом. Используйте только законно полученные ROM.",
+			    "nX-U8EmuiOS est un émulateur open source. Utilisez uniquement des ROM que vous possédez légalement.",
+			    "nX-U8EmuiOS ist ein Open-Source-Emulator. Bitte verwenden Sie nur rechtmäßig erworbene ROMs.",
+			    "nX-U8EmuiOS es un emulador de código abierto. Use solo ROMs que posea legalmente.");
+			UIAlertController* alert = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+			NSString* okTitle = LocalizedSheetString(nullptr, "OK", "Đồng ý", "确定", "OK", "확인", "ОК", "OK", "OK", "Aceptar");
+			NSString* dontShow = LocalizedSheetString(nullptr, "Don't Show Again", "Không hiện lại", "不再显示", "今後表示しない", "다시 표시 안 함", "Больше не показывать", "Ne plus afficher", "Nicht mehr anzeigen", "No volver a mostrar");
+			[alert addAction:[UIAlertAction actionWithTitle:okTitle style:UIAlertActionStyleDefault handler:nil]];
+			[alert addAction:[UIAlertAction actionWithTitle:dontShow style:UIAlertActionStyleCancel handler:^(UIAlertAction* _Nonnull action) {
+				std::ofstream ofs("hide_copyright_warn.flag");
+				if (ofs) ofs << "1";
+			}]];
+			[self presentViewController:alert animated:YES completion:nil];
+		}
+	}
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+	[super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+	[coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> ctx) {
+		[self.collectionView.collectionViewLayout invalidateLayout];
+	} completion:nil];
+}
+
+- (void)updateLocalizedChrome {
+	self.title = LocalizedSheetString(nullptr, "Models", "Máy tính", "机型列表", "モデル一覧", "모델 목록", "Модели", "Modèles", "Modelle", "Modelos");
+	_searchController.searchBar.placeholder = LocalizedSheetString(nullptr, "Search models...", "Tìm máy tính...", "搜索机型...", "モデルを検索...", "모델 검색...", "Поиск моделей...", "Rechercher...", "Modelle suchen...", "Buscar modelos...");
+	_emptyLabel.text = LocalizedSheetString(nullptr,
+	    "No models found.\nTap + or drop a .package / folder here.",
+	    "Chưa có máy tính nào.\nNhấn + hoặc kéo thả file .package / thư mục vào đây.",
+	    "未找到机型。\n点击 + 或拖放 .package / 文件夹到此处。",
+	    "モデルが見つかりません。\n+ をタップするか、.package / フォルダをドロップしてください。",
+	    "모델을 찾을 수 없습니다.\n+ 를 누르거나 .package / 폴더를 여기에 놓으세요.",
+	    "Модели не найдены.\nНажмите + или перетащите .package / папку сюда.",
+	    "Aucun modèle trouvé.\nAppuyez sur + ou déposez un .package / dossier ici.",
+	    "Keine Modelle gefunden.\nTippe auf + oder ziehe ein .package / einen Ordner hierher.",
+	    "No se encontraron modelos.\nPulsa + o suelta un .package / carpeta aquí.");
+}
+
+- (void)focusSearch {
+	_searchController.active = YES;
+	[_searchController.searchBar becomeFirstResponder];
+}
+
+- (void)onPullRefresh:(UIRefreshControl*)sender {
+	if (casioemu::ios::g_browserCallbacks.reloadModels) casioemu::ios::g_browserCallbacks.reloadModels();
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		[sender endRefreshing];
+	});
+}
+
+- (void)onTapOnline {
+	CasioOnlineModelsViewController* ovc = [[CasioOnlineModelsViewController alloc] init];
+	UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:ovc];
+	nav.modalPresentationStyle = UIModalPresentationFormSheet;
+	casioemu::ios::g_onlineNavController = nav;
+	[self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)onTapSettings:(id)sender {
+	CasioBrowserSettingsViewController* vc = [[CasioBrowserSettingsViewController alloc] init];
+	__weak CasioIpadModelGridViewController* weakSelf = self;
+	vc.onSettingsChanged = ^{
+		CasioIpadModelGridViewController* strongSelf = weakSelf;
+		if (strongSelf) {
+			[strongSelf updateLocalizedChrome];
+			[strongSelf.collectionView reloadData];
+		}
+	};
+	UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:vc];
+	nav.modalPresentationStyle = UIModalPresentationPopover;
+	if ([sender isKindOfClass:[UIBarButtonItem class]]) {
+		nav.popoverPresentationController.barButtonItem = (UIBarButtonItem*)sender;
+	}
+	[self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)setActiveFilter:(CasioIpadSidebarFilter)activeFilter {
+	_activeFilter = activeFilter;
+	[self applyFilter];
+}
+
+- (BOOL)model:(const casioemu::ios::NativeModelEntry&)m matchesFilter:(CasioIpadSidebarFilter)f {
+	switch (f) {
+		case CasioIpadSidebarFilterAll: return YES;
+		case CasioIpadSidebarFilterRecent: return m.isRecent;
+		case CasioIpadSidebarFilterRealHW: return m.realhw;
+		case CasioIpadSidebarFilterEmu: return !m.realhw;
+		case CasioIpadSidebarFilterES: return m.type == "ES";
+		case CasioIpadSidebarFilterESP: return m.type == "ESP" || m.type == "ESP2nd";
+		case CasioIpadSidebarFilterCWX: return m.type == "CWX";
+		case CasioIpadSidebarFilterCWII: return m.type == "CWII";
+		case CasioIpadSidebarFilterFx5800p: return m.type == "Fx5800p";
+		case CasioIpadSidebarFilterTI: return m.type == "TI";
+		case CasioIpadSidebarFilterTIMV: return m.type == "TI MV";
+		case CasioIpadSidebarFilterSolarII: return m.type == "SolarII";
+		case CasioIpadSidebarFilterEPS6800: return m.type == "EPS6800";
+		case CasioIpadSidebarFilterEPS6009: return m.type == "EPS6009";
+		case CasioIpadSidebarFilterEPS9500: return m.type == "EPS9500";
+		case CasioIpadSidebarFilterEPS6800W192: return m.type == "EPS6800_W192";
+	}
+	return YES;
+}
+
+- (NSInteger)countForFilter:(CasioIpadSidebarFilter)filter {
+	NSInteger c = 0;
+	for (const auto& m : _allModels) {
+		if ([self model:m matchesFilter:filter]) ++c;
+	}
+	return c;
+}
+
+- (void)reloadModelList {
+	if (casioemu::ios::g_browserCallbacks.getModels) {
+		_allModels = casioemu::ios::g_browserCallbacks.getModels();
+	} else {
+		_allModels.clear();
+	}
+	[self applyFilter];
+	if (self.onModelsUpdated) self.onModelsUpdated();
+}
+
+- (void)applyFilter {
+	_filteredModels.clear();
+	NSString* q = _searchController.searchBar.text ?: @"";
+	NSString* qLower = [q lowercaseString];
+	BOOL hasQuery = qLower.length > 0;
+
+	for (const auto& m : _allModels) {
+		if (![self model:m matchesFilter:_activeFilter]) continue;
+		if (hasQuery) {
+			NSString* hay = [[NSString stringWithFormat:@"%s %s %s %s", m.name.c_str(), m.id.c_str(), m.version.c_str(), m.type.c_str()] lowercaseString];
+			if (![hay containsString:qLower]) continue;
+		}
+		_filteredModels.push_back(m);
+	}
+	_emptyLabel.hidden = !_filteredModels.empty();
+	[self.collectionView reloadData];
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController*)searchController {
+	[self applyFilter];
+}
+
+- (NSInteger)collectionView:(UICollectionView*)collectionView numberOfItemsInSection:(NSInteger)section {
+	return static_cast<NSInteger>(_filteredModels.size());
+}
+
+- (CGSize)collectionView:(UICollectionView*)collectionView layout:(UICollectionViewLayout*)collectionViewLayout sizeForItemAtIndexPath:(NSIndexPath*)indexPath {
+	CGFloat avail = collectionView.bounds.size.width - 32.0;
+	NSInteger cols = 2;
+	if (avail >= 860.0) cols = 4;
+	else if (avail >= 560.0) cols = 3;
+	CGFloat spacing = 14.0 * (cols - 1);
+	CGFloat w = floor((avail - spacing) / cols);
+	return CGSizeMake(MAX(130.0, w), MAX(165.0, w * 1.15));
+}
+
+- (UICollectionViewCell*)collectionView:(UICollectionView*)collectionView cellForItemAtIndexPath:(NSIndexPath*)indexPath {
+	CasioIpadModelGridCell* cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"CasioIpadModelGridCell" forIndexPath:indexPath];
+	const auto& m = _filteredModels[indexPath.item];
+	cell.nameLabel.text = [NSString stringWithUTF8String:m.name.c_str()] ?: @"Model";
+	NSMutableArray<NSString*>* parts = [NSMutableArray array];
+	if (!m.type.empty()) [parts addObject:[NSString stringWithUTF8String:m.type.c_str()]];
+	if (!m.version.empty()) [parts addObject:[NSString stringWithUTF8String:m.version.c_str()]];
+	cell.metaLabel.text = parts.count > 0 ? [parts componentsJoinedByString:@" • "] : [NSString stringWithUTF8String:m.id.c_str()];
+
+	cell.badgeLabel.text = m.realhw ? @" REAL " : @" EMU ";
+	cell.badgeLabel.backgroundColor = m.realhw ? [UIColor systemOrangeColor] : [UIColor systemBlueColor];
+
+	NSString* imgPath = m.interfaceImagePath.empty() ? nil : [NSString stringWithUTF8String:m.interfaceImagePath.c_str()];
+	cell.representedImagePath = imgPath;
+	UIImage* cached = imgPath ? [_thumbCache objectForKey:imgPath] : nil;
+	if (cached) {
+		cell.thumbView.image = cached;
+		cell.thumbView.contentMode = UIViewContentModeScaleAspectFit;
+	} else {
+		UIImageSymbolConfiguration* cfg = [UIImageSymbolConfiguration configurationWithPointSize:38.0 weight:UIImageSymbolWeightMedium];
+		cell.thumbView.image = [UIImage systemImageNamed:(m.realhw ? @"cpu" : @"function") withConfiguration:cfg];
+		cell.thumbView.tintColor = m.realhw ? [UIColor systemOrangeColor] : [UIColor systemBlueColor];
+		cell.thumbView.contentMode = UIViewContentModeCenter;
+		if (imgPath && ![[imgPath lowercaseString] hasSuffix:@".svg"]) {
+			__weak CasioIpadModelGridCell* weakCell = cell;
+			NSCache<NSString*, UIImage*>* cache = _thumbCache;
+			dispatch_async(_thumbQueue, ^{
+				UIImage* loaded = [UIImage imageWithContentsOfFile:imgPath];
+				if (!loaded) return;
+				[cache setObject:loaded forKey:imgPath];
+				dispatch_async(dispatch_get_main_queue(), ^{
+					CasioIpadModelGridCell* strongCell = weakCell;
+					if (strongCell && [strongCell.representedImagePath isEqualToString:imgPath]) {
+						strongCell.thumbView.image = loaded;
+						strongCell.thumbView.contentMode = UIViewContentModeScaleAspectFit;
+					}
+				});
+			});
+		}
+	}
+	return cell;
+}
+
+- (void)collectionView:(UICollectionView*)collectionView didSelectItemAtIndexPath:(NSIndexPath*)indexPath {
+	std::string path = _filteredModels[indexPath.item].path;
+	if (casioemu::ios::g_browserCallbacks.launchModel) {
+		casioemu::ios::g_browserCallbacks.launchModel(path);
+	}
+}
+
+- (UIContextMenuConfiguration*)collectionView:(UICollectionView*)collectionView contextMenuConfigurationForItemAtIndexPath:(NSIndexPath*)indexPath point:(CGPoint)point {
+	const auto m = _filteredModels[indexPath.item];
+	__weak CasioIpadModelGridViewController* weakSelf = self;
+	return [UIContextMenuConfiguration configurationWithIdentifier:indexPath
+	    previewProvider:^UIViewController*() {
+		    return [[CasioModelPreviewViewController alloc] initWithModel:m];
+	    }
+	    actionProvider:^UIMenu*(NSArray<UIMenuElement*>* suggestedActions) {
+		    NSString* launchTitle = LocalizedSheetString(nullptr, "Launch", "Mở máy", "启动", "起動", "실행", "Запустить", "Lancer", "Starten", "Iniciar");
+		    NSString* editTitle = LocalizedSheetString(nullptr, "Edit / Rename", "Sửa / Đổi tên", "编辑 / 重命名", "編集 / 名前変更", "편집 / 이름 변경", "Изменить / Переименовать", "Modifier / Renommer", "Bearbeiten / Umbenennen", "Editar / Renombrar");
+		    NSString* exportTitle = LocalizedSheetString(nullptr, "Export", "Xuất gói", "导出", "書き出す", "내보내기", "Экспорт", "Exporter", "Exportieren", "Exportar");
+		    NSString* delTitle = LocalizedSheetString(nullptr, "Delete", "Xóa", "删除", "削除", "삭제", "Удалить", "Supprimer", "Löschen", "Eliminar");
+
+		    UIAction* launchAct = [UIAction actionWithTitle:launchTitle image:[UIImage systemImageNamed:@"play.fill"] identifier:nil handler:^(UIAction* a) {
+			    if (casioemu::ios::g_browserCallbacks.launchModel) casioemu::ios::g_browserCallbacks.launchModel(m.path);
+		    }];
+		    UIAction* editAct = [UIAction actionWithTitle:editTitle image:[UIImage systemImageNamed:@"pencil"] identifier:nil handler:^(UIAction* a) {
+			    CasioIpadModelGridViewController* strongSelf = weakSelf;
+			    if (!strongSelf) return;
+			    CasioModelEditViewController* evc = [[CasioModelEditViewController alloc] initWithModel:m onSaved:^{
+				    CasioIpadModelGridViewController* s2 = weakSelf;
+				    if (s2) [s2 reloadModelList];
+			    }];
+			    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:evc];
+			    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+			    [strongSelf presentViewController:nav animated:YES completion:nil];
+		    }];
+		    UIAction* exportAct = [UIAction actionWithTitle:exportTitle image:[UIImage systemImageNamed:@"square.and.arrow.up"] identifier:nil handler:^(UIAction* a) {
+			    CasioIpadModelGridViewController* strongSelf = weakSelf;
+			    if (!strongSelf) return;
+			    CasioModelExportViewController* xvc = [[CasioModelExportViewController alloc] initWithModel:m];
+			    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:xvc];
+			    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+			    [strongSelf presentViewController:nav animated:YES completion:nil];
+		    }];
+		    UIAction* delAct = [UIAction actionWithTitle:delTitle image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction* a) {
+			    CasioIpadModelGridViewController* strongSelf = weakSelf;
+			    if (!strongSelf) return;
+			    NSString* confirmTitle = LocalizedSheetString(nullptr, "Delete Model?", "Xóa máy tính?", "删除机型？", "モデルを削除しますか？", "모델을 삭제할까요?", "Удалить модель?", "Supprimer le modèle ?", "Modell löschen?", "¿Eliminar modelo?");
+			    NSString* modelName = [NSString stringWithUTF8String:m.name.c_str()] ?: @"Model";
+			    UIAlertController* alert = [UIAlertController alertControllerWithTitle:confirmTitle message:modelName preferredStyle:UIAlertControllerStyleAlert];
+			    NSString* cancelTitle = LocalizedSheetString(nullptr, "Cancel", "Hủy", "取消", "キャンセル", "취소", "Отмена", "Annuler", "Abbrechen", "Cancelar");
+			    [alert addAction:[UIAlertAction actionWithTitle:cancelTitle style:UIAlertActionStyleCancel handler:nil]];
+			    [alert addAction:[UIAlertAction actionWithTitle:delTitle style:UIAlertActionStyleDestructive handler:^(UIAlertAction* _Nonnull act) {
+				    if (casioemu::ios::g_browserCallbacks.deleteModel) casioemu::ios::g_browserCallbacks.deleteModel(m.path);
+				    CasioIpadModelGridViewController* s2 = weakSelf;
+				    if (s2) [s2 reloadModelList];
+			    }]];
+			    [strongSelf presentViewController:alert animated:YES completion:nil];
+		    }];
+		    delAct.attributes = UIMenuElementAttributesDestructive;
+		    return [UIMenu menuWithTitle:@"" children:@[launchAct, editAct, exportAct, delAct]];
+	    }];
+}
+
+- (BOOL)dropInteraction:(UIDropInteraction*)interaction canHandleSession:(id<UIDropSession>)session {
+	return session.items.count > 0;
+}
+
+- (UIDropProposal*)dropInteraction:(UIDropInteraction*)interaction sessionDidUpdate:(id<UIDropSession>)session {
+	return [[UIDropProposal alloc] initWithDropOperation:UIDropOperationCopy];
+}
+
+- (void)dropInteraction:(UIDropInteraction*)interaction performDrop:(id<UIDropSession>)session {
+	for (UIDragItem* item in session.items) {
+		NSItemProvider* provider = item.itemProvider;
+		if ([provider hasItemConformingToTypeIdentifier:UTTypeFolder.identifier]) {
+			[provider loadFileRepresentationForTypeIdentifier:UTTypeFolder.identifier completionHandler:^(NSURL* _Nullable url, NSError* _Nullable error) {
+				if (!url) return;
+				NSString* docs = [NSString stringWithUTF8String:casioemu::ios::GetDocumentsPath().c_str()];
+				NSString* importsDir = [docs stringByAppendingPathComponent:@"imports"];
+				[[NSFileManager defaultManager] createDirectoryAtPath:importsDir withIntermediateDirectories:YES attributes:nil error:nil];
+				NSString* destPath = [importsDir stringByAppendingPathComponent:url.lastPathComponent ?: @"dropped_model"];
+				[[NSFileManager defaultManager] removeItemAtPath:destPath error:nil];
+				if ([[NSFileManager defaultManager] copyItemAtPath:url.path toPath:destPath error:nil]) {
+					dispatch_async(dispatch_get_main_queue(), ^{
+						if (casioemu::ios::g_browserCallbacks.importFolderAtPath) {
+							casioemu::ios::g_browserCallbacks.importFolderAtPath(std::string([destPath UTF8String]));
+						}
+					});
+				}
+			}];
+		} else if ([provider hasItemConformingToTypeIdentifier:UTTypeItem.identifier]) {
+			[provider loadFileRepresentationForTypeIdentifier:UTTypeItem.identifier completionHandler:^(NSURL* _Nullable url, NSError* _Nullable error) {
+				if (!url) return;
+				NSString* docs = [NSString stringWithUTF8String:casioemu::ios::GetDocumentsPath().c_str()];
+				NSString* importsDir = [docs stringByAppendingPathComponent:@"imports"];
+				[[NSFileManager defaultManager] createDirectoryAtPath:importsDir withIntermediateDirectories:YES attributes:nil error:nil];
+				NSString* destPath = [importsDir stringByAppendingPathComponent:url.lastPathComponent ?: @"dropped_package.package"];
+				[[NSFileManager defaultManager] removeItemAtPath:destPath error:nil];
+				if ([[NSFileManager defaultManager] copyItemAtPath:url.path toPath:destPath error:nil]) {
+					dispatch_async(dispatch_get_main_queue(), ^{
+						if (casioemu::ios::g_browserCallbacks.importPackageAtPath) {
+							casioemu::ios::g_browserCallbacks.importPackageAtPath(std::string([destPath UTF8String]));
+						}
+					});
+				}
+			}];
+		}
+	}
+}
+@end
+
+@interface CasioIpadSidebarViewController : UITableViewController
+@property (nonatomic, weak) CasioIpadModelGridViewController* gridVC;
+- (void)rebuildSidebarItems;
+@end
+
+@implementation CasioIpadSidebarViewController {
+	NSArray<NSDictionary*>* _hwItems;
+}
+
+- (instancetype)init {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"nX-U8EmuiOS";
+	[self rebuildSidebarItems];
+	[self.tableView selectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0] animated:NO scrollPosition:UITableViewScrollPositionNone];
+}
+
+- (void)rebuildSidebarItems {
+	NSArray<NSDictionary*>* baseHw = @[
+		@{@"title": @"ES", @"filter": @(CasioIpadSidebarFilterES)},
+		@{@"title": @"ESP / ESP2nd", @"filter": @(CasioIpadSidebarFilterESP)},
+		@{@"title": @"CWX", @"filter": @(CasioIpadSidebarFilterCWX)},
+		@{@"title": @"CWII", @"filter": @(CasioIpadSidebarFilterCWII)},
+		@{@"title": @"fx-5800P", @"filter": @(CasioIpadSidebarFilterFx5800p)},
+		@{@"title": @"TI MathPrint", @"filter": @(CasioIpadSidebarFilterTI)},
+		@{@"title": @"TI MultiView", @"filter": @(CasioIpadSidebarFilterTIMV)},
+		@{@"title": @"SolarII", @"filter": @(CasioIpadSidebarFilterSolarII)},
+		@{@"title": @"EPS6800", @"filter": @(CasioIpadSidebarFilterEPS6800)},
+		@{@"title": @"EPS6009", @"filter": @(CasioIpadSidebarFilterEPS6009)},
+		@{@"title": @"EPS9500", @"filter": @(CasioIpadSidebarFilterEPS9500)},
+		@{@"title": @"EPS6800_W192", @"filter": @(CasioIpadSidebarFilterEPS6800W192)}
+	];
+	NSMutableArray<NSDictionary*>* nonEmpty = [NSMutableArray array];
+	NSMutableArray<NSDictionary*>* empty = [NSMutableArray array];
+	for (NSDictionary* item in baseHw) {
+		CasioIpadSidebarFilter f = static_cast<CasioIpadSidebarFilter>([item[@"filter"] integerValue]);
+		NSInteger cnt = self.gridVC ? [self.gridVC countForFilter:f] : 0;
+		NSDictionary* entry = @{@"title": item[@"title"], @"filter": item[@"filter"], @"count": @(cnt)};
+		if (cnt > 0) [nonEmpty addObject:entry];
+		else [empty addObject:entry];
+	}
+	[nonEmpty addObjectsFromArray:empty];
+	_hwItems = [nonEmpty copy];
+	if (self.isViewLoaded) {
+		NSIndexPath* sel = self.tableView.indexPathForSelectedRow;
+		[self.tableView reloadData];
+		if (sel) [self.tableView selectRowAtIndexPath:sel animated:NO scrollPosition:UITableViewScrollPositionNone];
+	}
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
+	return 2;
+}
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+	return (section == 0) ? @"Library" : @"Hardware";
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	return (section == 0) ? 4 : static_cast<NSInteger>(_hwItems.count);
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	static NSString* cellId = @"CasioIpadSidebarCell";
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:cellId];
+	if (!cell) {
+		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:cellId];
+	}
+	NSString* title = @"";
+	NSString* icon = @"square.grid.2x2";
+	NSInteger cnt = 0;
+	if (indexPath.section == 0) {
+		switch (indexPath.row) {
+			case 0: title = @"All Models"; icon = @"square.grid.2x2"; break;
+			case 1: title = @"Recently Used"; icon = @"clock"; break;
+			case 2: title = @"Real HW"; icon = @"cpu"; break;
+			case 3: title = @"Emu"; icon = @"function"; break;
+		}
+		cnt = self.gridVC ? [self.gridVC countForFilter:static_cast<CasioIpadSidebarFilter>(indexPath.row)] : 0;
+	} else {
+		NSDictionary* item = _hwItems[indexPath.row];
+		title = item[@"title"];
+		cnt = [item[@"count"] integerValue];
+		icon = @"memorychip";
+	}
+	cell.textLabel.text = title;
+	cell.textLabel.textColor = (indexPath.section == 1 && cnt == 0) ? [UIColor secondaryLabelColor] : [UIColor labelColor];
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld", (long)cnt];
+	cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+	cell.imageView.image = [UIImage systemImageNamed:icon];
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	if (indexPath.section == 0) {
+		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>(indexPath.row);
+	} else {
+		NSDictionary* item = _hwItems[indexPath.row];
+		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>([item[@"filter"] integerValue]);
+	}
+	if (self.splitViewController.isCollapsed) {
+		[self.splitViewController showColumn:UISplitViewControllerColumnSecondary];
+	}
+}
+@end
+
+@interface CasioIpadBrowserSplitViewController : UISplitViewController <UISplitViewControllerDelegate>
+@property (nonatomic, strong) CasioIpadModelGridViewController* gridVC;
+@end
+
+@implementation CasioIpadBrowserSplitViewController
+- (UISplitViewControllerColumn)splitViewController:(UISplitViewController*)svc topColumnForCollapsingToProposedTopColumn:(UISplitViewControllerColumn)proposedTopColumn {
+	return UISplitViewControllerColumnSecondary;
+}
+- (NSArray<UIKeyCommand*>*)keyCommands {
+	UIKeyCommand* findCmd = [UIKeyCommand keyCommandWithInput:@"f" modifierFlags:UIKeyModifierCommand action:@selector(onCmdSearch)];
+	findCmd.discoverabilityTitle = @"Search Models";
+	UIKeyCommand* importCmd = [UIKeyCommand keyCommandWithInput:@"n" modifierFlags:UIKeyModifierCommand action:@selector(onCmdImport)];
+	importCmd.discoverabilityTitle = @"Import Package";
+	UIKeyCommand* reloadCmd = [UIKeyCommand keyCommandWithInput:@"r" modifierFlags:UIKeyModifierCommand action:@selector(onCmdReload)];
+	reloadCmd.discoverabilityTitle = @"Refresh Models";
+	UIKeyCommand* onlineCmd = [UIKeyCommand keyCommandWithInput:@"i" modifierFlags:UIKeyModifierCommand action:@selector(onCmdOnline)];
+	onlineCmd.discoverabilityTitle = @"Online Models";
+	UIKeyCommand* settingsCmd = [UIKeyCommand keyCommandWithInput:@"," modifierFlags:UIKeyModifierCommand action:@selector(onCmdSettings)];
+	settingsCmd.discoverabilityTitle = @"Settings";
+	return @[findCmd, importCmd, reloadCmd, onlineCmd, settingsCmd];
+}
+
+- (void)onCmdSearch { [self.gridVC focusSearch]; }
+- (void)onCmdImport { if (casioemu::ios::g_browserCallbacks.importModel) casioemu::ios::g_browserCallbacks.importModel(); }
+- (void)onCmdReload { if (casioemu::ios::g_browserCallbacks.reloadModels) casioemu::ios::g_browserCallbacks.reloadModels(); }
+- (void)onCmdOnline { [self.gridVC onTapOnline]; }
+- (void)onCmdSettings { [self.gridVC onTapSettings:nil]; }
+@end
+
+@interface CasioIpadSplitHostViewController : UIViewController
+@property (nonatomic, strong) CasioIpadBrowserSplitViewController* splitVC;
+@end
+
+@implementation CasioIpadSplitHostViewController
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	if (self.splitVC) {
+		[self addChildViewController:self.splitVC];
+		self.splitVC.view.frame = self.view.bounds;
+		self.splitVC.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		[self.view addSubview:self.splitVC.view];
+		[self.splitVC didMoveToParentViewController:self];
+	}
+}
+
+- (void)viewWillLayoutSubviews {
+	[super viewWillLayoutSubviews];
+	if (!self.splitVC) return;
+	BOOL wide = self.view.bounds.size.width >= 500.0;
+	UITraitCollection* overrideTC = wide
+	    ? [UITraitCollection traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassRegular]
+	    : nil;
+	[self setOverrideTraitCollection:overrideTC forChildViewController:self.splitVC];
+}
+
+- (NSArray<UIKeyCommand*>*)keyCommands {
+	return [self.splitVC keyCommands];
+}
+@end
+
 @interface CasioToolPillTarget : NSObject
 - (void)onTapPill:(id)sender;
 - (void)onTapMenu:(id)sender;
+- (void)onTapIpadDock:(id)sender;
+- (void)onTapIpadPause:(id)sender;
+- (void)onTapIpadSpeed:(id)sender;
+- (void)onTapIpadReset:(id)sender;
+- (void)onTapIpadShot:(id)sender;
 @end
 
 @implementation CasioToolPillTarget
@@ -1827,7 +3434,14 @@ static NSString* LocalizedSheetString(
 	}
 	CasioToolSheetViewController* sheetVC = [[CasioToolSheetViewController alloc] init];
 	UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:sheetVC];
-	if (@available(iOS 15.0, *)) {
+	if (casioemu::ios::IsIpad() && [sender isKindOfClass:[UIView class]]) {
+		nav.modalPresentationStyle = UIModalPresentationPopover;
+		nav.preferredContentSize = CGSizeMake(360.0, 520.0);
+		UIView* anchor = (UIView*)sender;
+		nav.popoverPresentationController.sourceView = anchor;
+		nav.popoverPresentationController.sourceRect = anchor.bounds;
+		nav.popoverPresentationController.permittedArrowDirections = UIPopoverArrowDirectionUp;
+	} else if (@available(iOS 15.0, *)) {
 		UISheetPresentationController* sheet = nav.sheetPresentationController;
 		if (sheet) {
 			sheet.detents = @[
@@ -1845,12 +3459,128 @@ static NSString* LocalizedSheetString(
 		casioemu::ios::g_toolCallbacks.returnToMenu();
 	}
 }
+- (void)onTapIpadDock:(id)sender {
+	casioemu::ios::SetIpadCalcDockMode((casioemu::ios::GetIpadCalcDockMode() + 1) % 3);
+	casioemu::ios::RefreshIpadQuickPill();
+}
+- (void)onTapIpadPause:(id)sender {
+	if (casioemu::ios::g_toolCallbacks.togglePause) casioemu::ios::g_toolCallbacks.togglePause();
+	casioemu::ios::RefreshIpadQuickPill();
+}
+- (void)onTapIpadSpeed:(id)sender {
+	if (casioemu::ios::g_toolCallbacks.cycleSpeedMode) casioemu::ios::g_toolCallbacks.cycleSpeedMode();
+	casioemu::ios::RefreshIpadQuickPill();
+}
+- (void)onTapIpadReset:(id)sender {
+	if (casioemu::ios::g_toolCallbacks.resetEmulator) casioemu::ios::g_toolCallbacks.resetEmulator();
+}
+- (void)onTapIpadShot:(id)sender {
+	if (casioemu::ios::g_toolCallbacks.takeScreenshot) casioemu::ios::g_toolCallbacks.takeScreenshot();
+}
 @end
 
 
 namespace casioemu::ios {
 
 static CasioToolPillTarget* g_toolPillTarget = nil;
+
+bool IsIpad() {
+	EnsureIpadPrefsLoaded();
+	return g_useIpadUi.load(std::memory_order_relaxed);
+}
+
+static void SetUseIpadUi(bool enabled) {
+	EnsureIpadPrefsLoaded();
+	g_useIpadUi.store(enabled, std::memory_order_relaxed);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"CasioUseIpadUI"];
+	});
+}
+
+float GetIpadSplitRatio() {
+	EnsureIpadPrefsLoaded();
+	return g_ipadSplitRatio.load(std::memory_order_relaxed);
+}
+
+void SetIpadSplitRatio(float ratio) {
+	EnsureIpadPrefsLoaded();
+	const float clamped = std::clamp(ratio, 0.25f, 0.60f);
+	g_ipadSplitRatio.store(clamped, std::memory_order_relaxed);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[NSUserDefaults standardUserDefaults] setFloat:clamped forKey:@"CasioIpadSplitRatio"];
+	});
+}
+
+int GetIpadCalcDockMode() {
+	EnsureIpadPrefsLoaded();
+	return g_ipadCalcDockMode.load(std::memory_order_relaxed);
+}
+
+void SetIpadCalcDockMode(int mode) {
+	EnsureIpadPrefsLoaded();
+	const int normalized = (mode >= 0 && mode <= 2) ? mode : 0;
+	g_ipadCalcDockMode.store(normalized, std::memory_order_relaxed);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[NSUserDefaults standardUserDefaults] setInteger:normalized forKey:@"CasioIpadCalcDockMode"];
+	});
+}
+
+void UpdateIpadStudioSplitOverlay(bool studioActive) {
+	if (!IsIpad()) return;
+	const bool prev = g_lastIpadStudioActive.exchange(studioActive, std::memory_order_relaxed);
+	if (prev == studioActive && g_ipadSplitDivider != nil) return;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!studioActive) {
+			if (g_ipadSplitDivider) {
+				[g_ipadSplitDivider removeFromSuperview];
+				g_ipadSplitDivider = nil;
+			}
+			return;
+		}
+		if (g_ipadDividerDragging.load(std::memory_order_relaxed)) return;
+		UIWindow* keyWindow = FindKeyUIWindow();
+		if (!keyWindow || !keyWindow.rootViewController || !keyWindow.rootViewController.view) return;
+		UIView* hostView = keyWindow.rootViewController.view;
+		if (!g_ipadSplitDivider) {
+			g_ipadSplitDivider = [[CasioIpadSplitDividerView alloc] initWithFrame:CGRectMake(0, 0, 24.0, hostView.bounds.size.height)];
+			[hostView addSubview:g_ipadSplitDivider];
+		}
+		UIEdgeInsets safe = hostView.safeAreaInsets;
+		CGFloat safeW = MAX(240.0, hostView.bounds.size.width - safe.left - safe.right);
+		CGFloat x = safe.left + safeW * GetIpadSplitRatio();
+		CGFloat y = safe.top + 44.0;
+		CGFloat h = MAX(120.0, hostView.bounds.size.height - y - safe.bottom - 12.0);
+		g_ipadSplitDivider.frame = CGRectMake(x - 12.0, y, 24.0, h);
+		[hostView bringSubviewToFront:g_ipadSplitDivider];
+	});
+}
+
+void RefreshIpadQuickPill() {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		UIImageSymbolConfiguration* cfg = [UIImageSymbolConfiguration configurationWithPointSize:14.0 weight:UIImageSymbolWeightSemibold];
+		if (g_ipadPauseButton) {
+			const bool paused = g_toolCallbacks.isPaused ? g_toolCallbacks.isPaused() : false;
+			NSString* pauseSym = paused ? @"play.fill" : @"pause.fill";
+			[g_ipadPauseButton setImage:[UIImage systemImageNamed:pauseSym withConfiguration:cfg] forState:UIControlStateNormal];
+			g_ipadPauseButton.tintColor = paused ? [UIColor systemOrangeColor] : nil;
+		}
+		if (g_ipadDockButton) {
+			const int mode = GetIpadCalcDockMode();
+			NSString* dockSym = (mode == 1) ? @"rectangle.lefthalf.inset.filled"
+			                  : (mode == 2) ? @"rectangle.righthalf.inset.filled"
+			                                : @"rectangle.center.inset.filled";
+			[g_ipadDockButton setImage:[UIImage systemImageNamed:dockSym withConfiguration:cfg] forState:UIControlStateNormal];
+		}
+		if (g_ipadSpeedButton) {
+			const int spd = g_toolCallbacks.getSpeedMode ? g_toolCallbacks.getSpeedMode() : 0;
+			NSString* spdTitle = (spd == 2) ? @"4x" : ((spd == 1) ? @"2x" : @"1x");
+			[g_ipadSpeedButton setTitle:spdTitle forState:UIControlStateNormal];
+			g_ipadSpeedButton.tintColor = (spd == 2) ? [UIColor systemRedColor]
+			                            : (spd == 1) ? [UIColor systemOrangeColor]
+			                                         : [UIColor labelColor];
+		}
+	});
+}
 
 void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 	g_toolCallbacks = callbacks;
@@ -1864,6 +3594,18 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 				[g_nativeMenuPillContainer removeFromSuperview];
 				g_nativeMenuPillContainer = nil;
 			}
+			g_ipadPauseButton = nil;
+			g_ipadDockButton = nil;
+			g_ipadSpeedButton = nil;
+			if (g_ipadQuickPillContainer) {
+				[g_ipadQuickPillContainer removeFromSuperview];
+				g_ipadQuickPillContainer = nil;
+			}
+			if (g_ipadSplitDivider) {
+				[g_ipadSplitDivider removeFromSuperview];
+				g_ipadSplitDivider = nil;
+			}
+			g_lastIpadStudioActive.store(false, std::memory_order_relaxed);
 			UIWindow* keyWindow = FindKeyUIWindow();
 			if (!keyWindow || !keyWindow.rootViewController || !keyWindow.rootViewController.view)
 				return;
@@ -1936,6 +3678,84 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 				[menuPill.leadingAnchor constraintEqualToAnchor:hostView.safeAreaLayoutGuide.leadingAnchor constant:12.0]
 			]];
 
+			g_ipadPauseButton = nil;
+			g_ipadDockButton = nil;
+			g_ipadSpeedButton = nil;
+			if (g_ipadQuickPillContainer) {
+				[g_ipadQuickPillContainer removeFromSuperview];
+				g_ipadQuickPillContainer = nil;
+			}
+			if (IsIpad()) {
+				UIVisualEffect* qEffect = nil;
+				BOOL qGlass = NO;
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+				if (@available(iOS 26.0, *)) {
+					UIGlassEffect* glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
+					glass.interactive = YES;
+					qEffect = glass;
+					qGlass = YES;
+				}
+#endif
+				if (!qEffect) {
+					qEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+				}
+				UIVisualEffectView* qPill = [[UIVisualEffectView alloc] initWithEffect:qEffect];
+				qPill.translatesAutoresizingMaskIntoConstraints = NO;
+				if (qGlass) {
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+					if (@available(iOS 26.0, *)) {
+						qPill.cornerConfiguration = [UICornerConfiguration capsuleConfiguration];
+					}
+#endif
+				} else {
+					qPill.layer.cornerRadius = 18.0;
+					qPill.clipsToBounds = YES;
+					qPill.layer.borderWidth = 0.5;
+					qPill.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35].CGColor;
+				}
+				UIStackView* stack = [[UIStackView alloc] init];
+				stack.axis = UILayoutConstraintAxisHorizontal;
+				stack.spacing = 4.0;
+				stack.translatesAutoresizingMaskIntoConstraints = NO;
+				auto addQuickBtn = ^UIButton*(NSString* sym, SEL sel) {
+					UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
+					if (qGlass) b.tintColor = [UIColor labelColor];
+					UIImageSymbolConfiguration* c = [UIImageSymbolConfiguration configurationWithPointSize:14.0 weight:UIImageSymbolWeightSemibold];
+					[b setImage:[UIImage systemImageNamed:sym withConfiguration:c] forState:UIControlStateNormal];
+					[b addTarget:g_toolPillTarget action:sel forControlEvents:UIControlEventTouchUpInside];
+					[b.widthAnchor constraintEqualToConstant:32.0].active = YES;
+					[b.heightAnchor constraintEqualToConstant:32.0].active = YES;
+					[stack addArrangedSubview:b];
+					return b;
+				};
+				g_ipadDockButton = addQuickBtn(@"rectangle.center.inset.filled", @selector(onTapIpadDock:));
+				g_ipadPauseButton = addQuickBtn(@"pause.fill", @selector(onTapIpadPause:));
+				{
+					UIButton* sb = [UIButton buttonWithType:UIButtonTypeSystem];
+					sb.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+					[sb setTitle:@"1x" forState:UIControlStateNormal];
+					[sb addTarget:g_toolPillTarget action:@selector(onTapIpadSpeed:) forControlEvents:UIControlEventTouchUpInside];
+					[sb.widthAnchor constraintEqualToConstant:32.0].active = YES;
+					[sb.heightAnchor constraintEqualToConstant:32.0].active = YES;
+					[stack addArrangedSubview:sb];
+					g_ipadSpeedButton = sb;
+				}
+				addQuickBtn(@"arrow.counterclockwise", @selector(onTapIpadReset:));
+				addQuickBtn(@"camera.fill", @selector(onTapIpadShot:));
+				RefreshIpadQuickPill();
+				[qPill.contentView addSubview:stack];
+				[hostView addSubview:qPill];
+				[NSLayoutConstraint activateConstraints:@[
+					[stack.topAnchor constraintEqualToAnchor:qPill.contentView.topAnchor constant:2.0],
+					[stack.bottomAnchor constraintEqualToAnchor:qPill.contentView.bottomAnchor constant:-2.0],
+					[stack.leadingAnchor constraintEqualToAnchor:qPill.contentView.leadingAnchor constant:6.0],
+					[stack.trailingAnchor constraintEqualToAnchor:qPill.contentView.trailingAnchor constant:-6.0],
+					[qPill.centerYAnchor constraintEqualToAnchor:toolPill.centerYAnchor],
+					[qPill.trailingAnchor constraintEqualToAnchor:toolPill.leadingAnchor constant:-8.0]
+				]];
+				g_ipadQuickPillContainer = qPill;
+			}
+
 			g_nativeToolPillContainer = toolPill;
 			g_nativeMenuPillContainer = menuPill;
 			FinishScreenTransitionOverlay();
@@ -1980,24 +3800,67 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 	}
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			if (g_browserNavController) {
-				[g_browserNavController dismissViewControllerAnimated:NO completion:nil];
-				g_browserNavController = nil;
+			void (^presentBrowser)(void) = ^{
+				UIWindow* keyWindow = FindKeyUIWindow();
+				if (!keyWindow || !keyWindow.rootViewController)
+					return;
+				UIViewController* rootVC = keyWindow.rootViewController;
+				while (rootVC.presentedViewController) {
+					rootVC = rootVC.presentedViewController;
+				}
+				if (IsIpad()) {
+					CasioIpadModelGridViewController* gridVC = [[CasioIpadModelGridViewController alloc] init];
+					CasioIpadSidebarViewController* sideVC = [[CasioIpadSidebarViewController alloc] init];
+					sideVC.gridVC = gridVC;
+					__weak CasioIpadSidebarViewController* weakSide = sideVC;
+					gridVC.onModelsUpdated = ^{
+						CasioIpadSidebarViewController* strongSide = weakSide;
+						if (strongSide) [strongSide rebuildSidebarItems];
+					};
+					CasioIpadBrowserSplitViewController* splitVC = [[CasioIpadBrowserSplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
+					splitVC.gridVC = gridVC;
+					splitVC.delegate = splitVC;
+					splitVC.preferredDisplayMode = UISplitViewControllerDisplayModeOneBesideSecondary;
+					splitVC.preferredSplitBehavior = UISplitViewControllerSplitBehaviorTile;
+					splitVC.presentsWithGesture = YES;
+					splitVC.preferredPrimaryColumnWidthFraction = 0.28;
+					splitVC.minimumPrimaryColumnWidth = 180.0;
+					splitVC.maximumPrimaryColumnWidth = 260.0;
+					[splitVC setViewController:sideVC forColumn:UISplitViewControllerColumnPrimary];
+					[splitVC setViewController:gridVC forColumn:UISplitViewControllerColumnSecondary];
+					CasioIpadSplitHostViewController* hostVC = [[CasioIpadSplitHostViewController alloc] init];
+					hostVC.splitVC = splitVC;
+					hostVC.modalPresentationStyle = UIModalPresentationFullScreen;
+					auto& settings = ThemeManager::Instance().Settings();
+					if (settings.followSystemTheme) {
+						hostVC.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+					} else {
+						hostVC.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+					}
+					g_ipadBrowserSplitController = splitVC;
+					g_ipadBrowserHostController = hostVC;
+					[rootVC presentViewController:hostVC animated:NO completion:^{
+						FinishScreenTransitionOverlay();
+					}];
+				} else {
+					CasioModelBrowserViewController* browserVC = [[CasioModelBrowserViewController alloc] init];
+					UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:browserVC];
+					nav.modalPresentationStyle = UIModalPresentationFullScreen;
+					g_browserNavController = nav;
+					[rootVC presentViewController:nav animated:NO completion:^{
+						FinishScreenTransitionOverlay();
+					}];
+				}
+			};
+			UIViewController* existing = g_ipadBrowserHostController ?: g_browserNavController;
+			g_browserNavController = nil;
+			g_ipadBrowserHostController = nil;
+			g_ipadBrowserSplitController = nil;
+			if (existing) {
+				[existing dismissViewControllerAnimated:NO completion:presentBrowser];
+			} else {
+				presentBrowser();
 			}
-			UIWindow* keyWindow = FindKeyUIWindow();
-			if (!keyWindow || !keyWindow.rootViewController)
-				return;
-			UIViewController* rootVC = keyWindow.rootViewController;
-			while (rootVC.presentedViewController) {
-				rootVC = rootVC.presentedViewController;
-			}
-			CasioModelBrowserViewController* browserVC = [[CasioModelBrowserViewController alloc] init];
-			UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:browserVC];
-			nav.modalPresentationStyle = UIModalPresentationFullScreen;
-			g_browserNavController = nav;
-			[rootVC presentViewController:nav animated:NO completion:^{
-				FinishScreenTransitionOverlay();
-			}];
 		});
 	}
 }
@@ -2017,6 +3880,9 @@ void RefreshNativeOnlineModels() {
 void RefreshNativeModelBrowser() {
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
+			if (g_ipadBrowserSplitController) {
+				[((CasioIpadBrowserSplitViewController*)g_ipadBrowserSplitController).gridVC reloadModelList];
+			}
 			if (!g_browserNavController)
 				return;
 			UIViewController* top = g_browserNavController.viewControllers.firstObject;
@@ -2066,6 +3932,11 @@ void HideNativeModelBrowser(bool withSlideTransition) {
 			if (g_browserNavController) {
 				[g_browserNavController dismissViewControllerAnimated:!withSlideTransition completion:nil];
 				g_browserNavController = nil;
+			}
+			if (g_ipadBrowserHostController) {
+				[g_ipadBrowserHostController dismissViewControllerAnimated:!withSlideTransition completion:nil];
+				g_ipadBrowserHostController = nil;
+				g_ipadBrowserSplitController = nil;
 			}
 		});
 	}
