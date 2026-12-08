@@ -609,15 +609,73 @@ int main(int argc, char* argv[]) {
 				touchTranslator.HandleEvent(event, wid, hei);
 			}
 			break;
+#ifdef CASIOEMU_IOS
+		case SDL_MOUSEBUTTONDOWN:
+		case SDL_MOUSEBUTTONUP:
+			if (event.button.which == SDL_TOUCH_MOUSEID)
+				break;
+			[[fallthrough]];
+		case SDL_MOUSEMOTION:
+			if (event.type == SDL_MOUSEMOTION && event.motion.which == SDL_TOUCH_MOUSEID)
+				break;
+			goto ipad_mouse_fallthrough;
+#endif
 #else
 		case SDL_MOUSEBUTTONDOWN:
 		case SDL_MOUSEBUTTONUP:
 		case SDL_MOUSEMOTION:
 #endif
 		case SDL_KEYDOWN:
+#ifdef CASIOEMU_IOS
+			if (event.key.keysym.mod & KMOD_GUI) {
+				bool handledCmd = true;
+				switch (event.key.keysym.sym) {
+				case SDLK_r:
+					emulator.RequestReset();
+					break;
+				case SDLK_p:
+					emulator.SetPaused(!emulator.GetPaused());
+					break;
+				case SDLK_s:
+					emulator.screenshot_requested.store(true);
+					break;
+				case SDLK_o:
+					emulator.RequestReturnToMenu();
+					emulator.Shutdown();
+					break;
+				case SDLK_l:
+					if (casioemu::ios::IsIpad()) {
+						casioemu::ios::SetIpadCalcDockMode((casioemu::ios::GetIpadCalcDockMode() + 1) % 3);
+					}
+					break;
+				case SDLK_d:
+					if (!no_dbg && !windows.empty() && windows[0]) {
+						windows[0]->open = !windows[0]->open;
+						if (windows[0]->open) windows[0]->BringToFront();
+					}
+					break;
+				case SDLK_1:
+					emulator.speed_mode.store(0, std::memory_order_relaxed);
+					break;
+				case SDLK_2:
+					emulator.speed_mode.store(1, std::memory_order_relaxed);
+					break;
+				case SDLK_3:
+					emulator.speed_mode.store(2, std::memory_order_relaxed);
+					break;
+				default:
+					handledCmd = false;
+					break;
+				}
+				if (handledCmd) break;
+			}
+#endif
 		case SDL_KEYUP:
 		case SDL_TEXTINPUT:
 		case SDL_MOUSEWHEEL:
+#ifdef CASIOEMU_IOS
+		ipad_mouse_fallthrough:
+#endif
 #ifdef SINGLE_WINDOW
 			ProcessImGuiEvent(event);
 			if (ImGui::GetIO().WantCaptureMouse) {
