@@ -71,55 +71,29 @@ public:
 			drawNoDatabaseBanner();
 		}
 
-#ifdef CASIOEMU_IOS
-		{
-			static const char* syms[] = {"0x", ":", ";", "#", "hex ", "str "};
-			for (int i = 0; i < 6; ++i) {
-				if (i > 0) ImGui::SameLine(0.0f, 4.0f);
-				if (ImGui::SmallButton(syms[i])) {
-					editor_.InsertText(syms[i]);
-				}
-			}
+		const float diagnosticsHeight = 135.0f;
+		const float mainHeight =
+			ImGui::GetContentRegionAvail().y - diagnosticsHeight - ImGui::GetStyle().ItemSpacing.y;
+
+		if (ImGui::BeginTable("##compiler_layout", 2,
+				ImGuiTableFlags_Resizable |
+					ImGuiTableFlags_BordersInnerV |
+					ImGuiTableFlags_SizingStretchProp,
+				ImVec2(-1, mainHeight))) {
+			ImGui::TableSetupColumn("Source", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+			ImGui::TableSetupColumn("Output", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+			ImGui::TableNextRow();
+
+			ImGui::TableSetColumnIndex(0);
+			drawSourcePanel(mainHeight);
+
+			ImGui::TableSetColumnIndex(1);
+			drawOutputPanel(mainHeight);
+
+			ImGui::EndTable();
 		}
-		if (ImGui::GetContentRegionAvail().x < 640.0f) {
-			static int ropTab = 0;
-			if (ImGui::SmallButton(ropTab == 0 ? "[Source]" : "Source")) ropTab = 0;
-			ImGui::SameLine();
-			if (ImGui::SmallButton(ropTab == 1 ? "[Output]" : "Output")) ropTab = 1;
-			ImGui::SameLine();
-			if (ImGui::SmallButton(ropTab == 2 ? "[Log]" : "Log")) ropTab = 2;
-			ImGui::Separator();
-			const float availH = std::max(140.0f, ImGui::GetContentRegionAvail().y - 4.0f);
-			if (ropTab == 0) drawSourcePanel(availH);
-			else if (ropTab == 1) drawOutputPanel(availH);
-			else drawDiagnosticsPanel(availH);
-		} else
-#endif
-		{
-			const float diagnosticsHeight = 135.0f;
-			const float mainHeight =
-				ImGui::GetContentRegionAvail().y - diagnosticsHeight - ImGui::GetStyle().ItemSpacing.y;
 
-			if (ImGui::BeginTable("##compiler_layout", 2,
-					ImGuiTableFlags_Resizable |
-						ImGuiTableFlags_BordersInnerV |
-						ImGuiTableFlags_SizingStretchProp,
-					ImVec2(-1, mainHeight))) {
-				ImGui::TableSetupColumn("Source", ImGuiTableColumnFlags_WidthStretch, 0.58f);
-				ImGui::TableSetupColumn("Output", ImGuiTableColumnFlags_WidthStretch, 0.42f);
-				ImGui::TableNextRow();
-
-				ImGui::TableSetColumnIndex(0);
-				drawSourcePanel(mainHeight);
-
-				ImGui::TableSetColumnIndex(1);
-				drawOutputPanel(mainHeight);
-
-				ImGui::EndTable();
-			}
-
-			drawDiagnosticsPanel(diagnosticsHeight);
-		}
+		drawDiagnosticsPanel(diagnosticsHeight);
 		handleShortcuts();
 	}
 

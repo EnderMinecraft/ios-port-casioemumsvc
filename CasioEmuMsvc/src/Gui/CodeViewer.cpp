@@ -1004,35 +1004,6 @@ void CodeViewer::RenderCore() {
 		}
 	}
 	ImGui::TextUnformatted(header.c_str());
-#ifdef CASIOEMU_IOS
-	{
-		const bool paused = m_emu->GetPaused();
-		if (ImGui::SmallButton(paused ? "Continue" : "Pause")) {
-			if (paused) {
-				RequestContinue();
-			} else {
-				trace_bp = 0;
-				stepping = false;
-				if (m_emu->chipset.epscpu) m_emu->chipset.epscpu->CancelDebugRun();
-				m_emu->SetPaused(true);
-				JumpTo(pc_cache);
-			}
-		}
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!paused);
-		if (ImGui::SmallButton("Step Into")) RequestStep();
-		ImGui::SameLine();
-		if (ImGui::SmallButton("Step Over")) RequestTrace();
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		if (ImGui::SmallButton("PC")) JumpTo(pc_cache);
-		ImGui::SameLine();
-		if (ImGui::SmallButton("Find")) {
-			search_activated = !search_activated;
-			search_focus = search_activated;
-		}
-	}
-#endif
 	ImGui::Separator();
 	const float bottom_height = (2 + int(search_activated)) * ImGui::GetFrameHeightWithSpacing()
 		+ (help_activated ? 45.0f + ImGui::GetStyle().ItemSpacing.y : 0.0f)

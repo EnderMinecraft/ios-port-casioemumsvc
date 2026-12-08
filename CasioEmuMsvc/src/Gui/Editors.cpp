@@ -33,9 +33,6 @@ struct HexEditor : public UIWindow, public MemoryEditor {
 		};
 	}
 	void RenderCore() override {
-#ifdef CASIOEMU_IOS
-		this->Cols = (ImGui::GetContentRegionAvail().x < 520.0f) ? 8 : 16;
-#endif
 		this->DrawContents(data, size, display_base);
 		if (open_popup) {
 			ImGui::OpenPopup("ContextMenu");
@@ -76,9 +73,6 @@ struct SpansHexEditor : public UIWindow, public MemoryEditor {
 		};
 	}
 	void RenderCore() override {
-#ifdef CASIOEMU_IOS
-		this->Cols = (ImGui::GetContentRegionAvail().x < 520.0f) ? 8 : 16;
-#endif
 		this->DrawContents(data, size, display_base, spans);
 		if (open_popup) {
 			ImGui::OpenPopup("ContextMenu");
