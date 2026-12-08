@@ -814,8 +814,24 @@ namespace casioemu {
 			area_y = top_reserve;
 			area_w = std::max(1, win_w - left_reserve - right_reserve);
 			area_h = std::max(1, win_h - top_reserve - bottom_reserve);
-			if (win_w > win_h && (top_bar_size > 0 || HasOpenDebugWindow())) {
-				area_w = std::max(1, static_cast<int>(area_w * 0.36));
+			const bool studioActive = (win_w > win_h && (top_bar_size > 0 || HasOpenDebugWindow()));
+			if (casioemu::ios::IsIpad()) {
+				casioemu::ios::UpdateIpadStudioSplitOverlay(studioActive);
+			}
+			if (studioActive) {
+				const double splitRatio = casioemu::ios::IsIpad()
+				    ? static_cast<double>(casioemu::ios::GetIpadSplitRatio())
+				    : 0.36;
+				area_w = std::max(1, static_cast<int>(area_w * splitRatio));
+			} else if (win_w > win_h && casioemu::ios::IsIpad()) {
+				const int dockMode = casioemu::ios::GetIpadCalcDockMode();
+				if (dockMode == 1) {
+					area_w = std::max(1, static_cast<int>(area_w * 0.55));
+				} else if (dockMode == 2) {
+					const int dockedW = std::max(1, static_cast<int>(area_w * 0.55));
+					area_x += (area_w - dockedW);
+					area_w = dockedW;
+				}
 			}
 		}
 #endif
