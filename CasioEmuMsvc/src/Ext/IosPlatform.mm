@@ -2104,24 +2104,15 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 	self.title = LocalizedSheetString(nullptr, "Models", "Máy tính", "机型列表", "モデル一覧", "모델 목록", "Модели", "Modèles", "Modelle", "Modelos");
 	_searchController.searchBar.placeholder = LocalizedSheetString(nullptr, "Search models...", "Tìm máy tính...", "搜索机型...", "モデルを検索...", "모델 검색...", "Поиск моделей...", "Rechercher...", "Modelle suchen...", "Buscar modelos...");
 	_emptyLabel.text = LocalizedSheetString(nullptr,
-	    "No models found.
-Tap + or drop a .package / folder here.",
-	    "Chưa có máy tính nào.
-Nhấn + hoặc kéo thả file .package / thư mục vào đây.",
-	    "未找到机型。
-点击 + 或拖放 .package / 文件夹到此处。",
-	    "モデルが見つかりません。
-+ をタップするか、.package / フォルダをドロップしてください。",
-	    "모델을 찾을 수 없습니다.
-+ 를 누르거나 .package / 폴더를 여기에 놓으세요.",
-	    "Модели не найдены.
-Нажмите + или перетащите .package / папку сюда.",
-	    "Aucun modèle trouvé.
-Appuyez sur + ou déposez un .package / dossier ici.",
-	    "Keine Modelle gefunden.
-Tippe auf + oder ziehe ein .package / einen Ordner hierher.",
-	    "No se encontraron modelos.
-Pulsa + o suelta un .package / carpeta aquí.");
+	    "No models found.\nTap + or drop a .package / folder here.",
+	    "Chưa có máy tính nào.\nNhấn + hoặc kéo thả file .package / thư mục vào đây.",
+	    "未找到机型。\n点击 + 或拖放 .package / 文件夹到此处。",
+	    "モデルが見つかりません。\n+ をタップするか、.package / フォルダをドロップしてください。",
+	    "모델을 찾을 수 없습니다.\n+ 를 누르거나 .package / 폴더를 여기에 놓으세요.",
+	    "Модели не найдены.\nНажмите + или перетащите .package / папку сюда.",
+	    "Aucun modèle trouvé.\nAppuyez sur + ou déposez un .package / dossier ici.",
+	    "Keine Modelle gefunden.\nTippe auf + oder ziehe ein .package / einen Ordner hierher.",
+	    "No se encontraron modelos.\nPulsa + o suelta un .package / carpeta aquí.");
 }
 
 - (void)focusSearch {
@@ -2330,7 +2321,7 @@ Pulsa + o suelta un .package / carpeta aquí.");
 }
 
 - (UIDropProposal*)dropInteraction:(UIDropInteraction*)interaction sessionDidUpdate:(id<UIDropSession>)session {
-	return [[UIDropProposal alloc] initWithOperation:UIDropOperationCopy];
+	return [[UIDropProposal alloc] initWithDropOperation:UIDropOperationCopy];
 }
 
 - (void)dropInteraction:(UIDropInteraction*)interaction performDrop:(id<UIDropSession>)session {
