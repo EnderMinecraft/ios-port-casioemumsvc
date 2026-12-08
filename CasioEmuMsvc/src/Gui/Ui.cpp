@@ -216,7 +216,7 @@ static void RenderDebuggerGuiWindows() {
 					if (paused) {
 						ImGui::SameLine();
 						if (ImGui::SmallButton("Step")) {
-							m_emu->RequestStep();
+							if (code_viewer) code_viewer->RequestStep();
 						}
 					}
 					if (isIpad && isLandscape) {
