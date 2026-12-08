@@ -2504,6 +2504,23 @@ StartupSelection sui_loop() {
 			outConfig.inkR = mi.ink_color.r;
 			outConfig.inkG = mi.ink_color.g;
 			outConfig.inkB = mi.ink_color.b;
+			outConfig.isBoardModel = !mi.board_path.empty();
+			if (auto it = mi.sprites.find("rsd_interface"); it != mi.sprites.end()) {
+				outConfig.interfaceWidth = it->second.dest.w;
+				outConfig.interfaceHeight = it->second.dest.h;
+			}
+			outConfig.buttons.clear();
+			for (const auto& b : mi.buttons) {
+				outConfig.buttons.push_back({b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.kiko, b.keyname});
+			}
+			outConfig.sprites.clear();
+			for (const auto& [k, sp] : mi.sprites) {
+				outConfig.sprites.push_back({k, sp.src.x, sp.src.y, sp.src.w, sp.src.h, sp.dest.x, sp.dest.y, sp.dest.w, sp.dest.h});
+			}
+			outConfig.statusIndexes.clear();
+			for (const auto& [k, idx] : mi.status_sprite_indexes) {
+				outConfig.statusIndexes.push_back({k, idx});
+			}
 			return true;
 		};
 		bcb.saveModelAdvancedConfig = [&ui](const std::string& path, const casioemu::ios::NativeModelAdvancedConfig& cfg, std::string& outError) -> bool {
@@ -2521,6 +2538,39 @@ StartupSelection sui_loop() {
 				mi.ink_color.r = cfg.inkR;
 				mi.ink_color.g = cfg.inkG;
 				mi.ink_color.b = cfg.inkB;
+				{
+					std::set<int> usedKiko;
+					for (const auto& b : cfg.buttons) {
+						if (!usedKiko.insert(b.kiko).second) {
+							outError = "Duplicate KIKO values are not allowed.";
+							return false;
+						}
+					}
+				}
+				if (cfg.buttons.size() == mi.buttons.size()) {
+					for (size_t i = 0; i < cfg.buttons.size(); ++i) {
+						mi.buttons[i].keyname = cfg.buttons[i].keyname;
+						mi.buttons[i].kiko = cfg.buttons[i].kiko;
+						if (!cfg.isBoardModel) {
+							mi.buttons[i].rect.x = cfg.buttons[i].x;
+							mi.buttons[i].rect.y = cfg.buttons[i].y;
+							mi.buttons[i].rect.w = cfg.buttons[i].w;
+							mi.buttons[i].rect.h = cfg.buttons[i].h;
+						}
+					}
+				}
+				if (!cfg.isBoardModel) {
+					for (const auto& sp : cfg.sprites) {
+						if (auto it = mi.sprites.find(sp.name); it != mi.sprites.end()) {
+							it->second.src = {sp.sx, sp.sy, sp.sw, sp.sh};
+							it->second.dest = {sp.dx, sp.dy, sp.dw, sp.dh};
+						}
+					}
+				} else {
+					for (const auto& st : cfg.statusIndexes) {
+						mi.status_sprite_indexes[st.name] = st.index;
+					}
+				}
 				casioemu::SaveModelInfoJson(path, mi);
 				for (auto& m : ui.models) {
 					if (m.path.string() == path) {

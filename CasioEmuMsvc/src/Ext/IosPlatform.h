@@ -74,6 +74,22 @@ namespace casioemu::ios {
 		bool legacyKo = false;
 	};
 
+	struct NativeButtonEntry {
+		int x = 0, y = 0, w = 0, h = 0, kiko = 0;
+		std::string keyname;
+	};
+
+	struct NativeSpriteEntry {
+		std::string name;
+		int sx = 0, sy = 0, sw = 0, sh = 0;
+		int dx = 0, dy = 0, dw = 0, dh = 0;
+	};
+
+	struct NativeStatusIndexEntry {
+		std::string name;
+		int index = 0;
+	};
+
 	struct NativeModelAdvancedConfig {
 		std::string interfacePath;
 		std::string romPath;
@@ -84,6 +100,12 @@ namespace casioemu::ios {
 		unsigned char inkR = 0;
 		unsigned char inkG = 0;
 		unsigned char inkB = 0;
+		bool isBoardModel = false;
+		int interfaceWidth = 0;
+		int interfaceHeight = 0;
+		std::vector<NativeButtonEntry> buttons;
+		std::vector<NativeSpriteEntry> sprites;
+		std::vector<NativeStatusIndexEntry> statusIndexes;
 	};
 
 	struct NativeModelBrowserCallbacks {

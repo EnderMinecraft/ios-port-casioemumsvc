@@ -395,6 +395,28 @@ static UIImage* SafeSystemImage(NSString* primary, NSString* fallback) {
 	return img;
 }
 
+static UIButton* MakeNativeDropdownButton(NSString* title) {
+	UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
+	UIImageSymbolConfiguration* cfg = [UIImageSymbolConfiguration configurationWithPointSize:12.0 weight:UIImageSymbolWeightSemibold];
+	UIImage* chev = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:cfg];
+	if (@available(iOS 15.0, *)) {
+		UIButtonConfiguration* bcfg = [UIButtonConfiguration plainButtonConfiguration];
+		bcfg.title = title;
+		bcfg.image = chev;
+		bcfg.imagePlacement = NSDirectionalRectEdgeTrailing;
+		bcfg.imagePadding = 5.0;
+		bcfg.contentInsets = NSDirectionalEdgeInsetsMake(4.0, 6.0, 4.0, 2.0);
+		btn.configuration = bcfg;
+	} else {
+		[btn setTitle:title forState:UIControlStateNormal];
+		[btn setImage:chev forState:UIControlStateNormal];
+		btn.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+		btn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+	}
+	[btn sizeToFit];
+	return btn;
+}
+
 static NSString* LocalizedSheetString(
     const char* key,
     const char* en,
@@ -675,10 +697,7 @@ static NSString* LocalizedSheetString(
 			cell.textLabel.text = @"UI Style";
 			NSString* curTitle = settings.useClassicUi ? @"Classic (ImGui)"
 			    : (casioemu::ios::IsIpad() ? @"iPad" : @"iPhone");
-			UIButton* btn = [UIButton buttonWithType:UIButtonTypeSystem];
-			[btn setTitle:[NSString stringWithFormat:@"%@ ▾", curTitle] forState:UIControlStateNormal];
-			btn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
-			[btn sizeToFit];
+			UIButton* btn = MakeNativeDropdownButton(curTitle);
 			__weak CasioBrowserSettingsViewController* weakSelf = self;
 			UIAction* iphoneAct = [UIAction actionWithTitle:@"iPhone" image:[UIImage systemImageNamed:@"iphone"] identifier:nil handler:^(UIAction* a) {
 				CasioBrowserSettingsViewController* strongSelf = weakSelf;
@@ -872,6 +891,503 @@ static NSString* LocalizedSheetString(
 	self.preferredContentSize = CGSizeMake(280.0, faceImg ? 390.0 : 210.0);
 }
 
+@end
+
+@interface CasioModelButtonsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelButtonsViewController {
+	casioemu::ios::NativeModelEntry _model;
+	casioemu::ios::NativeModelAdvancedConfig* _config;
+	void (^_onChange)(void);
+	UIScrollView* _previewScroll;
+	UIView* _canvasView;
+	UIImageView* _faceImageView;
+	NSMutableArray<UIButton*>* _overlayButtons;
+	UITableView* _listTable;
+	UIView* _inspectorView;
+	UITextField* _keyNameField;
+	UITextField* _kikoField;
+	UITextField* _xField;
+	UITextField* _yField;
+	UITextField* _wField;
+	UITextField* _hField;
+	UILabel* _boardNoteLabel;
+	NSInteger _selectedIndex;
+	BOOL _showingList;
+	CGFloat _canvasW;
+	CGFloat _canvasH;
+}
+
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange {
+	self = [super init];
+	if (self) {
+		_model = model;
+		_config = config;
+		_onChange = [onChange copy];
+		_selectedIndex = (config && !config->buttons.empty()) ? 0 : -1;
+		_overlayButtons = [NSMutableArray array];
+		_showingList = NO;
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Button Editor";
+	self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
+
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+	    initWithImage:[UIImage systemImageNamed:@"list.bullet"]
+	            style:UIBarButtonItemStylePlain
+	           target:self
+	           action:@selector(onToggleList)];
+
+	UIImage* faceImg = nil;
+	if (!_model.interfaceImagePath.empty()) {
+		NSString* p = [NSString stringWithUTF8String:_model.interfaceImagePath.c_str()];
+		if (p && ![[p lowercaseString] hasSuffix:@".svg"]) {
+			faceImg = [UIImage imageWithContentsOfFile:p];
+		}
+	}
+	_canvasW = (_config && _config->interfaceWidth > 0) ? _config->interfaceWidth : (faceImg ? faceImg.size.width : 400.0);
+	_canvasH = (_config && _config->interfaceHeight > 0) ? _config->interfaceHeight : (faceImg ? faceImg.size.height : 700.0);
+	if (_canvasW <= 0) _canvasW = 400.0;
+	if (_canvasH <= 0) _canvasH = 700.0;
+
+	_previewScroll = [[UIScrollView alloc] init];
+	_previewScroll.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+	_previewScroll.layer.cornerRadius = 12.0;
+	_previewScroll.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:_previewScroll];
+
+	_canvasView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, _canvasW, _canvasH)];
+	[_previewScroll addSubview:_canvasView];
+
+	_faceImageView = [[UIImageView alloc] initWithFrame:_canvasView.bounds];
+	_faceImageView.contentMode = UIViewContentModeScaleToFill;
+	_faceImageView.image = faceImg;
+	if (!faceImg) {
+		_faceImageView.backgroundColor = [UIColor tertiarySystemGroupedBackgroundColor];
+	}
+	[_canvasView addSubview:_faceImageView];
+
+	_inspectorView = [[UIView alloc] init];
+	_inspectorView.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+	_inspectorView.layer.cornerRadius = 12.0;
+	_inspectorView.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:_inspectorView];
+
+	_listTable = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+	_listTable.dataSource = self;
+	_listTable.delegate = self;
+	_listTable.hidden = YES;
+	_listTable.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:_listTable];
+
+	[self buildInspector];
+	[self rebuildOverlays];
+	[self syncInspectorFromSelection];
+
+	UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
+	[NSLayoutConstraint activateConstraints:@[
+		[_previewScroll.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
+		[_previewScroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12.0],
+		[_previewScroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12.0],
+		[_previewScroll.bottomAnchor constraintEqualToAnchor:_inspectorView.topAnchor constant:-10.0],
+
+		[_inspectorView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12.0],
+		[_inspectorView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12.0],
+		[_inspectorView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-10.0],
+
+		[_listTable.topAnchor constraintEqualToAnchor:safe.topAnchor],
+		[_listTable.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+		[_listTable.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+		[_listTable.bottomAnchor constraintEqualToAnchor:_inspectorView.topAnchor constant:-8.0]
+	]];
+}
+
+- (void)viewDidLayoutSubviews {
+	[super viewDidLayoutSubviews];
+	CGSize avail = _previewScroll.bounds.size;
+	if (avail.width > 10 && avail.height > 10) {
+		CGFloat scale = MIN((avail.width - 16.0) / _canvasW, (avail.height - 16.0) / _canvasH);
+		if (scale <= 0) scale = 1.0;
+		_canvasView.transform = CGAffineTransformIdentity;
+		_canvasView.frame = CGRectMake(0, 0, _canvasW * scale, _canvasH * scale);
+		_faceImageView.frame = _canvasView.bounds;
+		_previewScroll.contentSize = _canvasView.bounds.size;
+		CGFloat ox = MAX(0.0, (avail.width - _canvasView.bounds.size.width) * 0.5);
+		CGFloat oy = MAX(0.0, (avail.height - _canvasView.bounds.size.height) * 0.5);
+		_canvasView.center = CGPointMake(ox + _canvasView.bounds.size.width * 0.5, oy + _canvasView.bounds.size.height * 0.5);
+		[self layoutOverlaysForScale:scale];
+	}
+}
+
+- (UITextField*)makeInspectorField:(NSString*)ph numeric:(BOOL)num {
+	UITextField* tf = [[UITextField alloc] init];
+	tf.borderStyle = UITextBorderStyleRoundedRect;
+	tf.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightRegular];
+	tf.placeholder = ph;
+	tf.delegate = self;
+	tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	tf.autocorrectionType = UITextAutocorrectionTypeNo;
+	if (num) tf.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+	[tf addTarget:self action:@selector(onFieldChanged:) forControlEvents:UIControlEventEditingChanged];
+	return tf;
+}
+
+- (void)buildInspector {
+	UIStackView* root = [[UIStackView alloc] init];
+	root.axis = UILayoutConstraintAxisVertical;
+	root.spacing = 8.0;
+	root.translatesAutoresizingMaskIntoConstraints = NO;
+	[_inspectorView addSubview:root];
+	[NSLayoutConstraint activateConstraints:@[
+		[root.topAnchor constraintEqualToAnchor:_inspectorView.topAnchor constant:10.0],
+		[root.bottomAnchor constraintEqualToAnchor:_inspectorView.bottomAnchor constant:-10.0],
+		[root.leadingAnchor constraintEqualToAnchor:_inspectorView.leadingAnchor constant:12.0],
+		[root.trailingAnchor constraintEqualToAnchor:_inspectorView.trailingAnchor constant:-12.0]
+	]];
+
+	_keyNameField = [self makeInspectorField:@"Key Name" numeric:NO];
+	_kikoField = [self makeInspectorField:@"KIKO (0x..)" numeric:NO];
+	UIStackView* row1 = [[UIStackView alloc] initWithArrangedSubviews:@[_keyNameField, _kikoField]];
+	row1.axis = UILayoutConstraintAxisHorizontal;
+	row1.spacing = 8.0;
+	[_kikoField.widthAnchor constraintEqualToConstant:105.0].active = YES;
+	[root addArrangedSubview:row1];
+
+	_xField = [self makeInspectorField:@"X" numeric:YES];
+	_yField = [self makeInspectorField:@"Y" numeric:YES];
+	_wField = [self makeInspectorField:@"W" numeric:YES];
+	_hField = [self makeInspectorField:@"H" numeric:YES];
+	UIStackView* row2 = [[UIStackView alloc] initWithArrangedSubviews:@[_xField, _yField, _wField, _hField]];
+	row2.axis = UILayoutConstraintAxisHorizontal;
+	row2.distribution = UIStackViewDistributionFillEqually;
+	row2.spacing = 6.0;
+	[root addArrangedSubview:row2];
+
+	_boardNoteLabel = [[UILabel alloc] init];
+	_boardNoteLabel.text = @"Button geometry is read from board.svg.";
+	_boardNoteLabel.font = [UIFont systemFontOfSize:12.0];
+	_boardNoteLabel.textColor = [UIColor secondaryLabelColor];
+	_boardNoteLabel.hidden = !(_config && _config->isBoardModel);
+	row2.hidden = (_config && _config->isBoardModel);
+	[root addArrangedSubview:_boardNoteLabel];
+}
+
+- (void)rebuildOverlays {
+	for (UIButton* b in _overlayButtons) [b removeFromSuperview];
+	[_overlayButtons removeAllObjects];
+	if (!_config) return;
+	for (NSInteger i = 0; i < static_cast<NSInteger>(_config->buttons.size()); ++i) {
+		UIButton* btn = [UIButton buttonWithType:UIButtonTypeCustom];
+		btn.tag = i;
+		btn.layer.borderWidth = 1.5;
+		btn.layer.cornerRadius = 3.0;
+		[btn addTarget:self action:@selector(onTapOverlay:) forControlEvents:UIControlEventTouchUpInside];
+		[_canvasView addSubview:btn];
+		[_overlayButtons addObject:btn];
+	}
+	[self updateOverlayColors];
+}
+
+- (void)layoutOverlaysForScale:(CGFloat)scale {
+	if (!_config) return;
+	for (NSInteger i = 0; i < static_cast<NSInteger>(_overlayButtons.count) && i < static_cast<NSInteger>(_config->buttons.size()); ++i) {
+		const auto& b = _config->buttons[i];
+		_overlayButtons[i].frame = CGRectMake(b.x * scale, b.y * scale, MAX(8.0, b.w * scale), MAX(8.0, b.h * scale));
+	}
+}
+
+- (void)updateOverlayColors {
+	for (NSInteger i = 0; i < static_cast<NSInteger>(_overlayButtons.count); ++i) {
+		BOOL sel = (i == _selectedIndex);
+		_overlayButtons[i].layer.borderColor = (sel ? [UIColor systemBlueColor] : [[UIColor systemGreenColor] colorWithAlphaComponent:0.75]).CGColor;
+		_overlayButtons[i].backgroundColor = sel ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.28] : [[UIColor systemGreenColor] colorWithAlphaComponent:0.10];
+	}
+}
+
+- (void)onTapOverlay:(UIButton*)sender {
+	_selectedIndex = sender.tag;
+	[self updateOverlayColors];
+	[self syncInspectorFromSelection];
+}
+
+- (void)onToggleList {
+	_showingList = !_showingList;
+	_listTable.hidden = !_showingList;
+	_previewScroll.hidden = _showingList;
+	if (_showingList) [_listTable reloadData];
+}
+
+- (void)syncInspectorFromSelection {
+	if (!_config || _selectedIndex < 0 || _selectedIndex >= static_cast<NSInteger>(_config->buttons.size())) return;
+	const auto& b = _config->buttons[_selectedIndex];
+	_keyNameField.text = [NSString stringWithUTF8String:b.keyname.c_str()] ?: @"";
+	_kikoField.text = [NSString stringWithFormat:@"0x%X", b.kiko];
+	_xField.text = [NSString stringWithFormat:@"%d", b.x];
+	_yField.text = [NSString stringWithFormat:@"%d", b.y];
+	_wField.text = [NSString stringWithFormat:@"%d", b.w];
+	_hField.text = [NSString stringWithFormat:@"%d", b.h];
+}
+
+- (void)onFieldChanged:(UITextField*)sender {
+	if (!_config || _selectedIndex < 0 || _selectedIndex >= static_cast<NSInteger>(_config->buttons.size())) return;
+	auto& b = _config->buttons[_selectedIndex];
+	b.keyname = std::string([(_keyNameField.text ?: @"") UTF8String]);
+	const char* kStr = [(_kikoField.text ?: @"0") UTF8String];
+	b.kiko = static_cast<int>(strtol(kStr, nullptr, 16));
+	if (!_config->isBoardModel) {
+		b.x = [_xField.text intValue];
+		b.y = [_yField.text intValue];
+		b.w = MAX(1, [_wField.text intValue]);
+		b.h = MAX(1, [_hField.text intValue]);
+		[self viewDidLayoutSubviews];
+	}
+	if (_onChange) _onChange();
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField*)textField {
+	[textField resignFirstResponder];
+	return YES;
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	return _config ? static_cast<NSInteger>(_config->buttons.size()) : 0;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"BtnCell"];
+	if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"BtnCell"];
+	const auto& b = _config->buttons[indexPath.row];
+	cell.textLabel.text = b.keyname.empty() ? [NSString stringWithFormat:@"Button %ld", (long)indexPath.row] : [NSString stringWithUTF8String:b.keyname.c_str()];
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"0x%X", b.kiko];
+	cell.accessoryType = (indexPath.row == _selectedIndex) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	_selectedIndex = indexPath.row;
+	[self updateOverlayColors];
+	[self syncInspectorFromSelection];
+	[self onToggleList];
+}
+@end
+
+@interface CasioModelSpriteDetailViewController : UITableViewController
+- (instancetype)initWithSprite:(casioemu::ios::NativeSpriteEntry*)sprite
+                     imagePath:(const std::string&)imagePath
+                      onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelSpriteDetailViewController {
+	casioemu::ios::NativeSpriteEntry* _sprite;
+	std::string _imagePath;
+	void (^_onChange)(void);
+	UITextField* _fields[8];
+}
+
+- (instancetype)initWithSprite:(casioemu::ios::NativeSpriteEntry*)sprite
+                     imagePath:(const std::string&)imagePath
+                      onChange:(void (^)(void))onChange {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		_sprite = sprite;
+		_imagePath = imagePath;
+		_onChange = [onChange copy];
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = _sprite ? ([NSString stringWithUTF8String:_sprite->name.c_str()] ?: @"Sprite") : @"Sprite";
+	self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+	int vals[8] = {
+		_sprite ? _sprite->sx : 0, _sprite ? _sprite->sy : 0, _sprite ? _sprite->sw : 0, _sprite ? _sprite->sh : 0,
+		_sprite ? _sprite->dx : 0, _sprite ? _sprite->dy : 0, _sprite ? _sprite->dw : 0, _sprite ? _sprite->dh : 0
+	};
+	for (int i = 0; i < 8; ++i) {
+		UITextField* tf = [[UITextField alloc] init];
+		tf.text = [NSString stringWithFormat:@"%d", vals[i]];
+		tf.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+		tf.textAlignment = NSTextAlignmentRight;
+		tf.tag = i;
+		tf.translatesAutoresizingMaskIntoConstraints = NO;
+		[tf addTarget:self action:@selector(onValChanged:) forControlEvents:UIControlEventEditingChanged];
+		_fields[i] = tf;
+	}
+}
+
+- (void)onValChanged:(UITextField*)sender {
+	if (!_sprite) return;
+	int v = [sender.text intValue];
+	switch (sender.tag) {
+		case 0: _sprite->sx = v; break;
+		case 1: _sprite->sy = v; break;
+		case 2: _sprite->sw = v; break;
+		case 3: _sprite->sh = v; break;
+		case 4: _sprite->dx = v; break;
+		case 5: _sprite->dy = v; break;
+		case 6: _sprite->dw = v; break;
+		case 7: _sprite->dh = v; break;
+	}
+	if (_onChange) _onChange();
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView { return 2; }
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+	return (section == 0) ? @"Source Rect" : @"Dest Rect";
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section { return 4; }
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	NSArray<NSString*>* titles = (indexPath.section == 0)
+	    ? @[@"Src X", @"Src Y", @"Src W", @"Src H"]
+	    : @[@"Dest X", @"Dest Y", @"Dest W", @"Dest H"];
+	cell.textLabel.text = titles[indexPath.row];
+	UITextField* tf = _fields[indexPath.section * 4 + indexPath.row];
+	[tf removeFromSuperview];
+	[cell.contentView addSubview:tf];
+	[NSLayoutConstraint activateConstraints:@[
+		[tf.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+		[tf.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[tf.widthAnchor constraintEqualToConstant:110.0]
+	]];
+	return cell;
+}
+@end
+
+@interface CasioModelSpritesViewController : UITableViewController
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelSpritesViewController {
+	casioemu::ios::NativeModelEntry _model;
+	casioemu::ios::NativeModelAdvancedConfig* _config;
+	void (^_onChange)(void);
+}
+
+- (instancetype)initWithModel:(const casioemu::ios::NativeModelEntry&)model
+                       config:(casioemu::ios::NativeModelAdvancedConfig*)config
+                     onChange:(void (^)(void))onChange {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		_model = model;
+		_config = config;
+		_onChange = [onChange copy];
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Sprites Editor";
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+	[super viewWillAppear:animated];
+	[self.tableView reloadData];
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	return _config ? static_cast<NSInteger>(_config->sprites.size()) : 0;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"SpCell"];
+	if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"SpCell"];
+	const auto& sp = _config->sprites[indexPath.row];
+	cell.textLabel.text = [NSString stringWithUTF8String:sp.name.c_str()] ?: @"Sprite";
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"Src(%d,%d,%d,%d) -> Dest(%d,%d,%d,%d)", sp.sx, sp.sy, sp.sw, sp.sh, sp.dx, sp.dy, sp.dw, sp.dh];
+	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	CasioModelSpriteDetailViewController* vc = [[CasioModelSpriteDetailViewController alloc]
+	    initWithSprite:&_config->sprites[indexPath.row]
+	         imagePath:_model.interfaceImagePath
+	          onChange:_onChange];
+	[self.navigationController pushViewController:vc animated:YES];
+}
+@end
+
+@interface CasioModelStatusViewController : UITableViewController
+- (instancetype)initWithConfig:(casioemu::ios::NativeModelAdvancedConfig*)config onChange:(void (^)(void))onChange;
+@end
+
+@implementation CasioModelStatusViewController {
+	casioemu::ios::NativeModelAdvancedConfig* _config;
+	void (^_onChange)(void);
+}
+
+- (instancetype)initWithConfig:(casioemu::ios::NativeModelAdvancedConfig*)config onChange:(void (^)(void))onChange {
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		_config = config;
+		_onChange = [onChange copy];
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Status Sprite Indexes";
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+	return _config ? static_cast<NSInteger>(_config->statusIndexes.size()) : 0;
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	const auto& st = _config->statusIndexes[indexPath.row];
+	cell.textLabel.text = [NSString stringWithUTF8String:st.name.c_str()] ?: @"Status";
+	UIStepper* stepper = [[UIStepper alloc] init];
+	stepper.minimumValue = 0;
+	stepper.maximumValue = 255;
+	stepper.value = st.index;
+	stepper.tag = indexPath.row;
+	[stepper addTarget:self action:@selector(onStepperChanged:) forControlEvents:UIControlEventValueChanged];
+	UILabel* valLbl = [[UILabel alloc] init];
+	valLbl.text = [NSString stringWithFormat:@"%d", st.index];
+	valLbl.font = [UIFont monospacedSystemFontOfSize:14.0 weight:UIFontWeightSemibold];
+	valLbl.translatesAutoresizingMaskIntoConstraints = NO;
+	stepper.translatesAutoresizingMaskIntoConstraints = NO;
+	[cell.contentView addSubview:valLbl];
+	[cell.contentView addSubview:stepper];
+	[NSLayoutConstraint activateConstraints:@[
+		[stepper.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+		[stepper.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+		[valLbl.trailingAnchor constraintEqualToAnchor:stepper.leadingAnchor constant:-10.0],
+		[valLbl.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor]
+	]];
+	return cell;
+}
+
+- (void)onStepperChanged:(UIStepper*)sender {
+	if (!_config || sender.tag < 0 || sender.tag >= static_cast<NSInteger>(_config->statusIndexes.size())) return;
+	_config->statusIndexes[sender.tag].index = static_cast<int>(sender.value);
+	[self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:sender.tag inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
+	if (_onChange) _onChange();
+}
 @end
 
 @interface CasioModelEditViewController : UITableViewController
@@ -1102,7 +1618,7 @@ static NSString* LocalizedSheetString(
 	if (section == 0 || section == 1) return 1;
 	if (section == 2) return 3;
 	if (!_showAdvanced) return 1;
-	return [self isEsHardware] ? 9 : 8;
+	return [self isEsHardware] ? 11 : 10;
 }
 
 - (NSInteger)advancedLogicalRow:(NSInteger)row {
@@ -1205,9 +1721,7 @@ static NSString* LocalizedSheetString(
 			[self embedSlider:_pdSlider valueLabel:_pdLabel title:@"PD Value" inCell:cell];
 		} else if (lrow == 6) {
 			cell.textLabel.text = @"Hardware Type";
-			UIButton* hwBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-			[hwBtn setTitle:[NSString stringWithFormat:@"%@ ▾", [self hardwareNameForId:_adv.hardwareId]] forState:UIControlStateNormal];
-			[hwBtn sizeToFit];
+			UIButton* hwBtn = MakeNativeDropdownButton([self hardwareNameForId:_adv.hardwareId]);
 			NSMutableArray<UIAction*>* actions = [NSMutableArray array];
 			__weak CasioModelEditViewController* weakSelf = self;
 			for (unsigned short hid = 3; hid <= 13; ++hid) {
@@ -1226,9 +1740,27 @@ static NSString* LocalizedSheetString(
 		} else if (lrow == 7) {
 			cell.textLabel.text = @"Modern Status Bar Rendering";
 			cell.accessoryView = _newScreenSwitch;
-		} else {
+		} else if (lrow == 8) {
 			cell.textLabel.text = @"Screen Foreground Color";
-			cell.accessoryView = _inkColorWell;
+			[_inkColorWell removeFromSuperview];
+			_inkColorWell.translatesAutoresizingMaskIntoConstraints = NO;
+			[cell.contentView addSubview:_inkColorWell];
+			[NSLayoutConstraint activateConstraints:@[
+				[_inkColorWell.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+				[_inkColorWell.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+				[_inkColorWell.widthAnchor constraintEqualToConstant:32.0],
+				[_inkColorWell.heightAnchor constraintEqualToConstant:32.0]
+			]];
+		} else if (lrow == 9) {
+			cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+			cell.textLabel.text = [NSString stringWithFormat:@"Button Editor (%zu)", _adv.buttons.size()];
+			cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+		} else {
+			cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+			cell.textLabel.text = _adv.isBoardModel
+			    ? [NSString stringWithFormat:@"Status Sprite Indexes (%zu)", _adv.statusIndexes.size()]
+			    : [NSString stringWithFormat:@"Sprites Editor (%zu)", _adv.sprites.size()];
+			cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 		}
 	}
 	return cell;
@@ -1236,9 +1768,34 @@ static NSString* LocalizedSheetString(
 
 - (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	if (indexPath.section == 3 && indexPath.row == 0) {
+	if (indexPath.section != 3) return;
+	NSInteger lrow = [self advancedLogicalRow:indexPath.row];
+	if (lrow == 0) {
 		_showAdvanced = !_showAdvanced;
 		[tableView reloadSections:[NSIndexSet indexSetWithIndex:3] withRowAnimation:UITableViewRowAnimationAutomatic];
+	} else if (lrow == 9) {
+		__weak CasioModelEditViewController* weakSelf = self;
+		CasioModelButtonsViewController* vc = [[CasioModelButtonsViewController alloc]
+		    initWithModel:_model
+		           config:&_adv
+		         onChange:^{
+			         CasioModelEditViewController* s2 = weakSelf;
+			         if (s2) [s2.tableView reloadData];
+		         }];
+		[self.navigationController pushViewController:vc animated:YES];
+	} else if (lrow == 10) {
+		__weak CasioModelEditViewController* weakSelf = self;
+		void (^refresh)(void) = ^{
+			CasioModelEditViewController* s2 = weakSelf;
+			if (s2) [s2.tableView reloadData];
+		};
+		if (_adv.isBoardModel) {
+			CasioModelStatusViewController* vc = [[CasioModelStatusViewController alloc] initWithConfig:&_adv onChange:refresh];
+			[self.navigationController pushViewController:vc animated:YES];
+		} else {
+			CasioModelSpritesViewController* vc = [[CasioModelSpritesViewController alloc] initWithModel:_model config:&_adv onChange:refresh];
+			[self.navigationController pushViewController:vc animated:YES];
+		}
 	}
 }
 
