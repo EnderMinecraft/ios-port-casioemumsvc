@@ -171,6 +171,7 @@ void ShareFile(const std::string& path) {
 
 
 static UIWindow* FindKeyUIWindow();
+static void SetUseIpadUi(bool enabled);
 
 bool IsSystemDarkMode() {
 	@autoreleasepool {
