@@ -2490,6 +2490,56 @@ StartupSelection sui_loop() {
 				return false;
 			}
 		};
+		bcb.getModelAdvancedConfig = [](const std::string& path, casioemu::ios::NativeModelAdvancedConfig& outConfig) -> bool {
+			casioemu::ModelInfo mi{};
+			if (!casioemu::LoadModelInfoFromFolder(path, mi, nullptr, nullptr)) {
+				return false;
+			}
+			outConfig.interfacePath = mi.interface_path;
+			outConfig.romPath = mi.rom_path;
+			outConfig.flashPath = mi.flash_path;
+			outConfig.csrMask = mi.csr_mask;
+			outConfig.pdValue = mi.pd_value;
+			outConfig.hardwareId = mi.hardware_id;
+			outConfig.inkR = mi.ink_color.r;
+			outConfig.inkG = mi.ink_color.g;
+			outConfig.inkB = mi.ink_color.b;
+			return true;
+		};
+		bcb.saveModelAdvancedConfig = [&ui](const std::string& path, const casioemu::ios::NativeModelAdvancedConfig& cfg, std::string& outError) -> bool {
+			try {
+				casioemu::ModelInfo mi{};
+				if (!casioemu::LoadModelInfoFromFolder(path, mi, nullptr, &outError)) {
+					return false;
+				}
+				mi.interface_path = cfg.interfacePath;
+				mi.rom_path = cfg.romPath;
+				mi.flash_path = cfg.flashPath;
+				mi.csr_mask = cfg.csrMask;
+				mi.pd_value = cfg.pdValue;
+				mi.hardware_id = cfg.hardwareId;
+				mi.ink_color.r = cfg.inkR;
+				mi.ink_color.g = cfg.inkG;
+				mi.ink_color.b = cfg.inkB;
+				casioemu::SaveModelInfoJson(path, mi);
+				for (auto& m : ui.models) {
+					if (m.path.string() == path) {
+						m.type = HardwareStartupFilter(mi.hardware_id);
+						if (!mi.interface_path.empty()) {
+							std::error_code ec;
+							std::filesystem::path ifacePath = std::filesystem::path(path) / mi.interface_path;
+							if (std::filesystem::exists(ifacePath, ec)) {
+								m.interface_image_path = ifacePath.string();
+							}
+						}
+					}
+				}
+				return true;
+			} catch (const std::exception& e) {
+				outError = e.what();
+				return false;
+			}
+		};
 		bcb.exportModel = [](const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError) -> bool {
 			try {
 				RomPackage rp{};

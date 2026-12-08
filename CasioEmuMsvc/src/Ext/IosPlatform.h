@@ -74,6 +74,18 @@ namespace casioemu::ios {
 		bool legacyKo = false;
 	};
 
+	struct NativeModelAdvancedConfig {
+		std::string interfacePath;
+		std::string romPath;
+		std::string flashPath;
+		unsigned short csrMask = 0;
+		unsigned char pdValue = 0;
+		unsigned short hardwareId = 3;
+		unsigned char inkR = 0;
+		unsigned char inkG = 0;
+		unsigned char inkB = 0;
+	};
+
 	struct NativeModelBrowserCallbacks {
 		std::function<std::vector<NativeModelEntry>()> getModels;
 		std::function<void(const std::string& path)> launchModel;
@@ -90,6 +102,8 @@ namespace casioemu::ios {
 		std::function<void(const std::string& modelId)> onlineDownload;
 		std::function<void(const std::string& keyId, const std::string& keyB64, const std::string& serverKeyId, const std::string& serverPublicKeyB64)> setDebugOnlineKeys;
 		std::function<bool(const std::string& path, const std::string& newName, bool realHw, bool sampleRom, bool newScreen, bool legacyKo, const std::string& clockOverrideHz, std::string& outError)> editModel;
+		std::function<bool(const std::string& path, NativeModelAdvancedConfig& outConfig)> getModelAdvancedConfig;
+		std::function<bool(const std::string& path, const NativeModelAdvancedConfig& config, std::string& outError)> saveModelAdvancedConfig;
 		std::function<bool(const std::string& path, bool useEncryption, const std::string& password, std::string& outFilePath, std::string& outError)> exportModel;
 	};
 
