@@ -775,12 +775,20 @@ static NSString* LocalizedSheetString(
 		} else {
 			tm.SetDarkMode();
 		}
+		UIUserInterfaceStyle uiStyle = settings.followSystemTheme
+		    ? UIUserInterfaceStyleUnspecified
+		    : (settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
 		if (casioemu::ios::g_browserNavController) {
-			if (settings.followSystemTheme) {
-				casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
-			} else {
-				casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-			}
+			casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = uiStyle;
+		}
+		if (casioemu::ios::g_ipadBrowserHostController) {
+			casioemu::ios::g_ipadBrowserHostController.overrideUserInterfaceStyle = uiStyle;
+		}
+		if (casioemu::ios::g_ipadBrowserSplitController) {
+			casioemu::ios::g_ipadBrowserSplitController.overrideUserInterfaceStyle = uiStyle;
+		}
+		if (self.navigationController) {
+			self.navigationController.overrideUserInterfaceStyle = uiStyle;
 		}
 		[tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
 	} else if (indexPath.section == 2) {
@@ -955,8 +963,30 @@ static NSString* LocalizedSheetString(
 			faceImg = [UIImage imageWithContentsOfFile:p];
 		}
 	}
-	_canvasW = (_config && _config->interfaceWidth > 0) ? _config->interfaceWidth : (faceImg ? faceImg.size.width : 400.0);
-	_canvasH = (_config && _config->interfaceHeight > 0) ? _config->interfaceHeight : (faceImg ? faceImg.size.height : 700.0);
+	int srcX = 0, srcY = 0, srcW = 0, srcH = 0;
+	int dstW = 0, dstH = 0;
+	if (_config) {
+		dstW = _config->interfaceWidth;
+		dstH = _config->interfaceHeight;
+		for (const auto& sp : _config->sprites) {
+			if (sp.name == "rsd_interface") {
+				srcX = sp.sx; srcY = sp.sy; srcW = sp.sw; srcH = sp.sh;
+				if (sp.dw > 0) dstW = sp.dw;
+				if (sp.dh > 0) dstH = sp.dh;
+				break;
+			}
+		}
+	}
+	if (faceImg && faceImg.CGImage && srcW > 0 && srcH > 0) {
+		CGRect cropRect = CGRectMake(srcX * faceImg.scale, srcY * faceImg.scale, srcW * faceImg.scale, srcH * faceImg.scale);
+		CGImageRef cropped = CGImageCreateWithImageInRect(faceImg.CGImage, cropRect);
+		if (cropped) {
+			faceImg = [UIImage imageWithCGImage:cropped scale:faceImg.scale orientation:faceImg.imageOrientation];
+			CGImageRelease(cropped);
+		}
+	}
+	_canvasW = (dstW > 0) ? dstW : (faceImg ? faceImg.size.width : 400.0);
+	_canvasH = (dstH > 0) ? dstH : (faceImg ? faceImg.size.height : 700.0);
 	if (_canvasW <= 0) _canvasW = 400.0;
 	if (_canvasH <= 0) _canvasH = 700.0;
 
@@ -2722,7 +2752,13 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 	CasioIpadSidebarFilterCWX,
 	CasioIpadSidebarFilterCWII,
 	CasioIpadSidebarFilterFx5800p,
-	CasioIpadSidebarFilterTI
+	CasioIpadSidebarFilterTI,
+	CasioIpadSidebarFilterTIMV,
+	CasioIpadSidebarFilterSolarII,
+	CasioIpadSidebarFilterEPS6800,
+	CasioIpadSidebarFilterEPS6009,
+	CasioIpadSidebarFilterEPS9500,
+	CasioIpadSidebarFilterEPS6800W192
 };
 
 @interface CasioIpadModelGridCell : UICollectionViewCell <UIPointerInteractionDelegate>
@@ -2807,6 +2843,8 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 
 @interface CasioIpadModelGridViewController : UICollectionViewController <UISearchResultsUpdating, UICollectionViewDelegateFlowLayout, UIDropInteractionDelegate>
 @property (nonatomic, assign) CasioIpadSidebarFilter activeFilter;
+@property (nonatomic, copy) void (^onModelsUpdated)(void);
+- (NSInteger)countForFilter:(CasioIpadSidebarFilter)filter;
 - (void)reloadModelList;
 - (void)focusSearch;
 - (void)updateLocalizedChrome;
@@ -2976,6 +3014,36 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 	[self applyFilter];
 }
 
+- (BOOL)model:(const casioemu::ios::NativeModelEntry&)m matchesFilter:(CasioIpadSidebarFilter)f {
+	switch (f) {
+		case CasioIpadSidebarFilterAll: return YES;
+		case CasioIpadSidebarFilterRecent: return m.isRecent;
+		case CasioIpadSidebarFilterRealHW: return m.realhw;
+		case CasioIpadSidebarFilterEmu: return !m.realhw;
+		case CasioIpadSidebarFilterES: return m.type == "ES";
+		case CasioIpadSidebarFilterESP: return m.type == "ESP" || m.type == "ESP2nd";
+		case CasioIpadSidebarFilterCWX: return m.type == "CWX";
+		case CasioIpadSidebarFilterCWII: return m.type == "CWII";
+		case CasioIpadSidebarFilterFx5800p: return m.type == "Fx5800p";
+		case CasioIpadSidebarFilterTI: return m.type == "TI";
+		case CasioIpadSidebarFilterTIMV: return m.type == "TI MV";
+		case CasioIpadSidebarFilterSolarII: return m.type == "SolarII";
+		case CasioIpadSidebarFilterEPS6800: return m.type == "EPS6800";
+		case CasioIpadSidebarFilterEPS6009: return m.type == "EPS6009";
+		case CasioIpadSidebarFilterEPS9500: return m.type == "EPS9500";
+		case CasioIpadSidebarFilterEPS6800W192: return m.type == "EPS6800_W192";
+	}
+	return YES;
+}
+
+- (NSInteger)countForFilter:(CasioIpadSidebarFilter)filter {
+	NSInteger c = 0;
+	for (const auto& m : _allModels) {
+		if ([self model:m matchesFilter:filter]) ++c;
+	}
+	return c;
+}
+
 - (void)reloadModelList {
 	if (casioemu::ios::g_browserCallbacks.getModels) {
 		_allModels = casioemu::ios::g_browserCallbacks.getModels();
@@ -2983,6 +3051,7 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 		_allModels.clear();
 	}
 	[self applyFilter];
+	if (self.onModelsUpdated) self.onModelsUpdated();
 }
 
 - (void)applyFilter {
@@ -2992,15 +3061,7 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 	BOOL hasQuery = qLower.length > 0;
 
 	for (const auto& m : _allModels) {
-		if (_activeFilter == CasioIpadSidebarFilterRecent && !m.isRecent) continue;
-		if (_activeFilter == CasioIpadSidebarFilterRealHW && !m.realhw) continue;
-		if (_activeFilter == CasioIpadSidebarFilterEmu && m.realhw) continue;
-		if (_activeFilter == CasioIpadSidebarFilterES && m.type != "ES") continue;
-		if (_activeFilter == CasioIpadSidebarFilterESP && m.type != "ESP" && m.type != "ESP2nd") continue;
-		if (_activeFilter == CasioIpadSidebarFilterCWX && m.type != "CWX") continue;
-		if (_activeFilter == CasioIpadSidebarFilterCWII && m.type != "CWII") continue;
-		if (_activeFilter == CasioIpadSidebarFilterFx5800p && m.type != "Fx5800p") continue;
-		if (_activeFilter == CasioIpadSidebarFilterTI && m.type.rfind("TI", 0) != 0) continue;
+		if (![self model:m matchesFilter:_activeFilter]) continue;
 		if (hasQuery) {
 			NSString* hay = [[NSString stringWithFormat:@"%s %s %s %s", m.name.c_str(), m.id.c_str(), m.version.c_str(), m.type.c_str()] lowercaseString];
 			if (![hay containsString:qLower]) continue;
@@ -3184,9 +3245,13 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 
 @interface CasioIpadSidebarViewController : UITableViewController
 @property (nonatomic, weak) CasioIpadModelGridViewController* gridVC;
+- (void)rebuildSidebarItems;
 @end
 
-@implementation CasioIpadSidebarViewController
+@implementation CasioIpadSidebarViewController {
+	NSArray<NSDictionary*>* _hwItems;
+}
+
 - (instancetype)init {
 	self = [super initWithStyle:UITableViewStyleInsetGrouped];
 	return self;
@@ -3195,7 +3260,41 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.title = @"nX-U8EmuiOS";
+	[self rebuildSidebarItems];
 	[self.tableView selectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0] animated:NO scrollPosition:UITableViewScrollPositionNone];
+}
+
+- (void)rebuildSidebarItems {
+	NSArray<NSDictionary*>* baseHw = @[
+		@{@"title": @"ES", @"filter": @(CasioIpadSidebarFilterES)},
+		@{@"title": @"ESP / ESP2nd", @"filter": @(CasioIpadSidebarFilterESP)},
+		@{@"title": @"CWX", @"filter": @(CasioIpadSidebarFilterCWX)},
+		@{@"title": @"CWII", @"filter": @(CasioIpadSidebarFilterCWII)},
+		@{@"title": @"fx-5800P", @"filter": @(CasioIpadSidebarFilterFx5800p)},
+		@{@"title": @"TI MathPrint", @"filter": @(CasioIpadSidebarFilterTI)},
+		@{@"title": @"TI MultiView", @"filter": @(CasioIpadSidebarFilterTIMV)},
+		@{@"title": @"SolarII", @"filter": @(CasioIpadSidebarFilterSolarII)},
+		@{@"title": @"EPS6800", @"filter": @(CasioIpadSidebarFilterEPS6800)},
+		@{@"title": @"EPS6009", @"filter": @(CasioIpadSidebarFilterEPS6009)},
+		@{@"title": @"EPS9500", @"filter": @(CasioIpadSidebarFilterEPS9500)},
+		@{@"title": @"EPS6800_W192", @"filter": @(CasioIpadSidebarFilterEPS6800W192)}
+	];
+	NSMutableArray<NSDictionary*>* nonEmpty = [NSMutableArray array];
+	NSMutableArray<NSDictionary*>* empty = [NSMutableArray array];
+	for (NSDictionary* item in baseHw) {
+		CasioIpadSidebarFilter f = static_cast<CasioIpadSidebarFilter>([item[@"filter"] integerValue]);
+		NSInteger cnt = self.gridVC ? [self.gridVC countForFilter:f] : 0;
+		NSDictionary* entry = @{@"title": item[@"title"], @"filter": item[@"filter"], @"count": @(cnt)};
+		if (cnt > 0) [nonEmpty addObject:entry];
+		else [empty addObject:entry];
+	}
+	[nonEmpty addObjectsFromArray:empty];
+	_hwItems = [nonEmpty copy];
+	if (self.isViewLoaded) {
+		NSIndexPath* sel = self.tableView.indexPathForSelectedRow;
+		[self.tableView reloadData];
+		if (sel) [self.tableView selectRowAtIndexPath:sel animated:NO scrollPosition:UITableViewScrollPositionNone];
+	}
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
@@ -3207,17 +3306,18 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 }
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
-	return (section == 0) ? 4 : 6;
+	return (section == 0) ? 4 : static_cast<NSInteger>(_hwItems.count);
 }
 
 - (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
 	static NSString* cellId = @"CasioIpadSidebarCell";
 	UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:cellId];
 	if (!cell) {
-		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cellId];
+		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:cellId];
 	}
 	NSString* title = @"";
 	NSString* icon = @"square.grid.2x2";
+	NSInteger cnt = 0;
 	if (indexPath.section == 0) {
 		switch (indexPath.row) {
 			case 0: title = @"All Models"; icon = @"square.grid.2x2"; break;
@@ -3225,12 +3325,17 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 			case 2: title = @"Real HW"; icon = @"cpu"; break;
 			case 3: title = @"Emu"; icon = @"function"; break;
 		}
+		cnt = self.gridVC ? [self.gridVC countForFilter:static_cast<CasioIpadSidebarFilter>(indexPath.row)] : 0;
 	} else {
-		NSArray<NSString*>* hw = @[@"ES", @"ESP / ESP2nd", @"CWX", @"CWII", @"fx-5800P", @"TI"];
-		title = hw[indexPath.row];
+		NSDictionary* item = _hwItems[indexPath.row];
+		title = item[@"title"];
+		cnt = [item[@"count"] integerValue];
 		icon = @"memorychip";
 	}
 	cell.textLabel.text = title;
+	cell.textLabel.textColor = (indexPath.section == 1 && cnt == 0) ? [UIColor secondaryLabelColor] : [UIColor labelColor];
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld", (long)cnt];
+	cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
 	cell.imageView.image = [UIImage systemImageNamed:icon];
 	return cell;
 }
@@ -3239,7 +3344,8 @@ typedef NS_ENUM(NSInteger, CasioIpadSidebarFilter) {
 	if (indexPath.section == 0) {
 		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>(indexPath.row);
 	} else {
-		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>(CasioIpadSidebarFilterES + indexPath.row);
+		NSDictionary* item = _hwItems[indexPath.row];
+		self.gridVC.activeFilter = static_cast<CasioIpadSidebarFilter>([item[@"filter"] integerValue]);
 	}
 	if (self.splitViewController.isCollapsed) {
 		[self.splitViewController showColumn:UISplitViewControllerColumnSecondary];
@@ -3706,6 +3812,11 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 					CasioIpadModelGridViewController* gridVC = [[CasioIpadModelGridViewController alloc] init];
 					CasioIpadSidebarViewController* sideVC = [[CasioIpadSidebarViewController alloc] init];
 					sideVC.gridVC = gridVC;
+					__weak CasioIpadSidebarViewController* weakSide = sideVC;
+					gridVC.onModelsUpdated = ^{
+						CasioIpadSidebarViewController* strongSide = weakSide;
+						if (strongSide) [strongSide rebuildSidebarItems];
+					};
 					CasioIpadBrowserSplitViewController* splitVC = [[CasioIpadBrowserSplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
 					splitVC.gridVC = gridVC;
 					splitVC.delegate = splitVC;
