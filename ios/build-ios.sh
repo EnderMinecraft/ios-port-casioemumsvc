@@ -44,11 +44,6 @@ if [ -z "${APP_PATH}" ] || [ ! -d "${APP_PATH}" ]; then
     exit 1
 fi
 
-if [ ! -f "${APP_PATH}/CasioEmuMsvc" ]; then
-    echo "[iOS Build] ERROR: CasioEmuMsvc binary missing in ${APP_PATH}!"
-    exit 1
-fi
-
 echo "[iOS Build] Bundling locales, icons, and roms.db..."
 if [ -d "${ROOT_DIR}/ios/icons" ]; then
     cp -f "${ROOT_DIR}/ios/icons/"*.png "${APP_PATH}/" || true

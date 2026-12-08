@@ -132,9 +132,8 @@ static bool IsPointInImGuiWindow(float x, float y) {
 			continue;
 		}
 
-		const bool isDockedStudio = !ThemeManager::Instance().Settings().useClassicUi;
 		const bool isDropdown = window->Name && strcmp(window->Name, "##cb_dropdown") == 0;
-		if ((window->Flags & ImGuiWindowFlags_NoMouseInputs) || (!isDockedStudio && (window->Flags & ImGuiWindowFlags_NoTitleBar) && !isDropdown)) {
+		if ((window->Flags & ImGuiWindowFlags_NoMouseInputs) || ((window->Flags & ImGuiWindowFlags_NoTitleBar) && !isDropdown)) {
 			continue;
 		}
 

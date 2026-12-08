@@ -5,27 +5,6 @@
 #include <vector>
 
 namespace casioemu::ios {
-	struct NativeQrSnapshot {
-		bool active = false;
-		bool complete = false;
-		int version = 0;
-		std::string data;
-		std::string pageData;
-	};
-
-	struct NativeLabelItem {
-		uint32_t address = 0;
-		std::string desc;
-	};
-
-	struct NativeHwState {
-		float batteryVoltage = 1.5f;
-		float solarVoltage = 1.5f;
-		bool audioEnable = false;
-		bool residualEnabled = true;
-		float residualAlpha = 1.0f;
-	};
-
 	struct NativeToolMenuCallbacks {
 		std::vector<std::string> toolNames;
 		std::function<bool(int)> isToolOpen;
@@ -38,12 +17,6 @@ namespace casioemu::ios {
 		std::function<int()> getSpeedMode;
 		std::function<void()> cycleSpeedMode;
 		std::function<void()> takeScreenshot;
-		std::function<NativeQrSnapshot()> getQrSnapshot;
-		std::function<std::vector<NativeLabelItem>()> getLabels;
-		std::function<void(uint32_t addr, bool toMemory)> jumpToAddress;
-		std::function<std::string()> getLogs;
-		std::function<NativeHwState()> getHwState;
-		std::function<void(const NativeHwState&)> setHwState;
 	};
 
 	std::string GetDocumentsPath();
