@@ -450,6 +450,9 @@ void WatchWindow::RenderCore() {
 	if (rng + offset >= casioemu::GetRamBaseAddr(m_emu->hardware_id) + casioemu::GetRamSize(m_emu->hardware_id)) {
 		rng = casioemu::GetRamSize(m_emu->hardware_id) - offset + casioemu::GetRamBaseAddr(m_emu->hardware_id);
 	}
+#ifdef CASIOEMU_IOS
+	mem_editor.Cols = (ImGui::GetContentRegionAvail().x < 520.0f) ? 8 : 16;
+#endif
 	mem_editor.DrawContents((void*)static_cast<size_t>(offset), rng, offset);
 	ImGui::EndChild();
 }

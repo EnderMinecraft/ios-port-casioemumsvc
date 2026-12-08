@@ -308,7 +308,7 @@ static void EnsureIpadPrefsLoaded() {
 		}
 		if ([defs objectForKey:@"CasioIpadSplitRatio"]) {
 			float r = [defs floatForKey:@"CasioIpadSplitRatio"];
-			g_ipadSplitRatio.store(std::clamp(r, 0.25f, 0.60f), std::memory_order_relaxed);
+			g_ipadSplitRatio.store((r <= 0.05f) ? 0.0f : std::clamp(r, 0.25f, 0.60f), std::memory_order_relaxed);
 		}
 		if ([defs objectForKey:@"CasioIpadCalcDockMode"]) {
 			int m = static_cast<int>([defs integerForKey:@"CasioIpadCalcDockMode"]);
@@ -450,10 +450,25 @@ static NSString* LocalizedSheetString(
 @interface CasioToolSheetViewController : UITableViewController
 @end
 
-@implementation CasioToolSheetViewController
+static int ToolCategoryForName(const std::string& name) {
+	auto has = [&](const char* sub) { return name.find(sub) != std::string::npos; };
+	if (has("Code") || has("Disas") || has("Call") || has("Break") || has("Watch")) return 0;
+	if (has("Memory") || has("Hex") || has("RAM") || has("ROM") || has("Flash") || has("Address") || has("Variable") || has("Hw") || has("HW") || has("5800")) return 1;
+	return 2;
+}
+
+@implementation CasioToolSheetViewController {
+	std::vector<int> _toolGroups[3];
+}
 
 - (instancetype)init {
 	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	if (self) {
+		for (int i = 0; i < static_cast<int>(casioemu::ios::g_toolCallbacks.toolNames.size()); ++i) {
+			int cat = ToolCategoryForName(casioemu::ios::g_toolCallbacks.toolNames[i]);
+			_toolGroups[cat].push_back(i);
+		}
+	}
 	return self;
 }
 
@@ -479,22 +494,24 @@ static NSString* LocalizedSheetString(
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
-	return casioemu::ios::IsIpad() ? 2 : 3;
+	// logical: 0=Controls(iPhone only), 1=CPU & Flow, 2=Memory & HW, 3=Utilities, 4=Session
+	return casioemu::ios::IsIpad() ? 4 : 5;
 }
 
 - (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
 	NSInteger sec = [self logicalSection:section];
 	if (sec == 0)
 		return LocalizedSheetString(nullptr, "Controls", "Điều khiển", "控制", "コントロール", "제어", "Управление", "Contrôles", "Steuerung", "Controles");
-	if (sec == 1)
-		return LocalizedSheetString(nullptr, "Debugger Tools", "Công cụ gỡ lỗi", "调试工具", "デバッグツール", "디버거 도구", "Инструменты отладки", "Outils de débogage", "Debugger-Werkzeuge", "Herramientas de depuración");
+	if (sec == 1) return @"CPU & Flow";
+	if (sec == 2) return @"Memory & Hardware";
+	if (sec == 3) return @"Utilities";
 	return LocalizedSheetString(nullptr, "Session", "Phiên", "会话", "セッション", "세션", "Сеанс", "Session", "Sitzung", "Sesión");
 }
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	NSInteger sec = [self logicalSection:section];
 	if (sec == 0) return 4;
-	if (sec == 1) return static_cast<NSInteger>(casioemu::ios::g_toolCallbacks.toolNames.size());
+	if (sec >= 1 && sec <= 3) return static_cast<NSInteger>(_toolGroups[sec - 1].size());
 	return 2;
 }
 
@@ -529,9 +546,10 @@ static NSString* LocalizedSheetString(
 			cell.textLabel.text = LocalizedSheetString("ScreenshotBtn", "Screenshot", "Chụp màn hình", "截屏", "スクリーンショット", "스크린샷", "Снимок экрана", "Capture d'écran", "Screenshot", "Captura de pantalla");
 			cell.imageView.image = [UIImage systemImageNamed:@"camera.fill"];
 		}
-	} else if (sec == 1) {
-		int idx = static_cast<int>(indexPath.row);
-		if (idx >= 0 && idx < static_cast<int>(casioemu::ios::g_toolCallbacks.toolNames.size())) {
+	} else if (sec >= 1 && sec <= 3) {
+		const auto& grp = _toolGroups[sec - 1];
+		if (indexPath.row >= 0 && indexPath.row < static_cast<NSInteger>(grp.size())) {
+			int idx = grp[indexPath.row];
 			cell.textLabel.text = [NSString stringWithUTF8String:casioemu::ios::g_toolCallbacks.toolNames[idx].c_str()] ?: @"Tool";
 			bool isOpen = casioemu::ios::g_toolCallbacks.isToolOpen ? casioemu::ios::g_toolCallbacks.isToolOpen(idx) : false;
 			cell.accessoryType = isOpen ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
@@ -569,12 +587,15 @@ static NSString* LocalizedSheetString(
 				casioemu::ios::g_toolCallbacks.takeScreenshot();
 			}];
 		}
-	} else if (sec == 1) {
-		int idx = static_cast<int>(indexPath.row);
-		if (casioemu::ios::g_toolCallbacks.toggleTool) {
-			casioemu::ios::g_toolCallbacks.toggleTool(idx);
+	} else if (sec >= 1 && sec <= 3) {
+		const auto& grp = _toolGroups[sec - 1];
+		if (indexPath.row >= 0 && indexPath.row < static_cast<NSInteger>(grp.size())) {
+			int idx = grp[indexPath.row];
+			if (casioemu::ios::g_toolCallbacks.toggleTool) {
+				casioemu::ios::g_toolCallbacks.toggleTool(idx);
+			}
+			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 		}
-		[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 	} else {
 		if (indexPath.row == 0 && casioemu::ios::g_toolCallbacks.closeAllTools) {
 			casioemu::ios::g_toolCallbacks.closeAllTools();
@@ -3504,7 +3525,7 @@ float GetIpadSplitRatio() {
 
 void SetIpadSplitRatio(float ratio) {
 	EnsureIpadPrefsLoaded();
-	const float clamped = std::clamp(ratio, 0.25f, 0.60f);
+	const float clamped = (ratio <= 0.05f) ? 0.0f : std::clamp(ratio, 0.25f, 0.60f);
 	g_ipadSplitRatio.store(clamped, std::memory_order_relaxed);
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[[NSUserDefaults standardUserDefaults] setFloat:clamped forKey:@"CasioIpadSplitRatio"];

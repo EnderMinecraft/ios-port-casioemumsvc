@@ -70,6 +70,7 @@ Breakpoints* membp = 0;
 SnapshotWindow* snapshot_window = 0;
 
 std::vector<UIWindow*> windows{};
+UIWindow* g_activeStudioTab = nullptr;
 static UIWindow* g_overlay_selected_window = nullptr;
 static bool g_overlay_combo_open = false;
 static bool g_overlay_combo_just_opened = false;
@@ -174,6 +175,92 @@ static ImGuiID RenderDockSpace(float reservedBottom) {
 }
 
 static void RenderDebuggerGuiWindows() {
+#ifdef CASIOEMU_IOS
+	if (!ThemeManager::Instance().Settings().useClassicUi) {
+		std::vector<UIWindow*> openWins;
+		for (auto* w : windows) {
+			if (w && w->open) openWins.push_back(w);
+		}
+		if (!openWins.empty()) {
+			bool activeValid = false;
+			for (auto* w : openWins) {
+				if (w == g_activeStudioTab) { activeValid = true; break; }
+			}
+			if (!activeValid) g_activeStudioTab = openWins.front();
+
+			const ImVec2 disp = ImGui::GetIO().DisplaySize;
+			float iosTop = 0.0f, iosBottom = 0.0f, iosLeft = 0.0f, iosRight = 0.0f;
+			casioemu::ios::GetSafeAreaInsets(iosTop, iosBottom, iosLeft, iosRight);
+			const float minY = std::max(static_cast<float>(top_bar_size) + 4.0f, iosTop + 46.0f);
+			const bool isLandscape = disp.x > disp.y;
+			const float safeW = std::max(240.0f, disp.x - iosLeft - iosRight);
+			const bool isIpad = casioemu::ios::IsIpad();
+			const float splitRatio = isIpad ? casioemu::ios::GetIpadSplitRatio() : 0.36f;
+			const float posX = isLandscape ? (iosLeft + safeW * splitRatio + (isIpad ? 12.0f : 8.0f)) : (iosLeft + 8.0f);
+			const float maxW = std::max(240.0f, disp.x - iosRight - posX - 8.0f);
+			const float tabBarH = ImGui::GetFrameHeight() + 10.0f;
+
+			ImGui::SetNextWindowPos(ImVec2(posX, minY), ImGuiCond_Always);
+			ImGui::SetNextWindowSize(ImVec2(maxW, tabBarH), ImGuiCond_Always);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+			if (ImGui::Begin("##IosStudioTabBar", nullptr,
+			    ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+			    ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoDocking)) {
+				if (m_emu) {
+					const bool paused = m_emu->GetPaused();
+					if (ImGui::SmallButton(paused ? "Run" : "Pause")) {
+						m_emu->SetPaused(!paused);
+						casioemu::ios::RefreshIpadQuickPill();
+					}
+					if (paused) {
+						ImGui::SameLine();
+						if (ImGui::SmallButton("Step")) {
+							m_emu->RequestStep();
+						}
+					}
+					if (isIpad && isLandscape) {
+						ImGui::SameLine();
+						const bool expanded = (splitRatio < 0.1f);
+						if (ImGui::SmallButton(expanded ? "Split" : "Full")) {
+							casioemu::ios::SetIpadSplitRatio(expanded ? 0.38f : 0.0f);
+						}
+					}
+					ImGui::SameLine();
+					ImGui::TextDisabled("|");
+					ImGui::SameLine();
+				}
+				for (size_t i = 0; i < openWins.size(); ++i) {
+					UIWindow* w = openWins[i];
+					if (i > 0) ImGui::SameLine(0.0f, 6.0f);
+					ImGui::PushID(w);
+					const bool isActive = (w == g_activeStudioTab);
+					if (isActive) {
+						ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_ButtonActive]);
+					}
+					const char* label = (w->name && w->name[0]) ? w->name : "Tool";
+					if (ImGui::SmallButton(label)) {
+						g_activeStudioTab = w;
+					}
+					if (isActive) ImGui::PopStyleColor();
+					ImGui::SameLine(0.0f, 2.0f);
+					if (ImGui::SmallButton("x")) {
+						w->open = false;
+						if (g_activeStudioTab == w) g_activeStudioTab = nullptr;
+					}
+					ImGui::PopID();
+				}
+			}
+			ImGui::End();
+			ImGui::PopStyleVar(2);
+
+			if (g_activeStudioTab && g_activeStudioTab->open) {
+				g_activeStudioTab->Render();
+			}
+		}
+		return;
+	}
+#endif
 #ifndef CASIOEMU_MOBILE
 	ImGuiID dockspace_id = RenderDockSpace(GetStatusBarHeight());
 #endif
@@ -635,7 +722,12 @@ CodeViewer* test_gui(bool* guiCreated, SDL_Window* wnd, SDL_Renderer* rnd) {
 		cb.toggleTool = [](int idx) {
 			if (idx >= 0 && idx < static_cast<int>(windows.size()) && windows[idx]) {
 				windows[idx]->open = !windows[idx]->open;
-				if (windows[idx]->open) windows[idx]->BringToFront();
+				if (windows[idx]->open) {
+					windows[idx]->BringToFront();
+					g_activeStudioTab = windows[idx];
+				} else if (g_activeStudioTab == windows[idx]) {
+					g_activeStudioTab = nullptr;
+				}
 			}
 		};
 		cb.closeAllTools = []() {
@@ -695,6 +787,7 @@ void CleanupWebDebuggerGuiWindows() {
 	membp = nullptr;
 	g_labels.clear();
 	g_overlay_selected_window = nullptr;
+	g_activeStudioTab = nullptr;
 	g_overlay_combo_open = false;
 	g_overlay_combo_just_opened = false;
 	g_overlay_collapsed = false;

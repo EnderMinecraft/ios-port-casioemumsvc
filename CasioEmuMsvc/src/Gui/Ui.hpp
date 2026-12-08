@@ -31,6 +31,7 @@ extern uint32_t pc_cache;
 extern CodeViewer* code_viewer;
 extern SnapshotWindow* snapshot_window;
 extern std::vector<class UIWindow*> windows;
+extern class UIWindow* g_activeStudioTab;
 
 void SetDebugbreak(void); 
 class UIWindow {
@@ -64,12 +65,16 @@ public:
 			ImGui::SetNextWindowFocus();
 			bring_to_front_requested = false;
 		}
+		ImGuiWindowFlags effFlags = flags;
 #ifdef CASIOEMU_IOS
+		const bool studioDocked = !ThemeManager::Instance().Settings().useClassicUi;
 		{
 			const ImVec2 disp = ImGui::GetIO().DisplaySize;
 			float iosTop = 0.0f, iosBottom = 0.0f, iosLeft = 0.0f, iosRight = 0.0f;
 			casioemu::ios::GetSafeAreaInsets(iosTop, iosBottom, iosLeft, iosRight);
-			const float minY = std::max(static_cast<float>(top_bar_size) + 4.0f, iosTop + 8.0f);
+			const float baseMinY = std::max(static_cast<float>(top_bar_size) + 4.0f, iosTop + (studioDocked ? 46.0f : 8.0f));
+			const float tabBarH = studioDocked ? (ImGui::GetFrameHeight() + 10.0f) : 0.0f;
+			const float minY = baseMinY + tabBarH;
 			const bool isLandscape = disp.x > disp.y;
 			const float safeW = std::max(240.0f, disp.x - iosLeft - iosRight);
 			const bool isIpad = casioemu::ios::IsIpad();
@@ -77,26 +82,32 @@ public:
 			const float posX = isLandscape ? (iosLeft + safeW * splitRatio + (isIpad ? 12.0f : 8.0f)) : (iosLeft + 8.0f);
 			const float maxW = std::max(240.0f, disp.x - iosRight - posX - 8.0f);
 			const float maxH = std::max(200.0f, disp.y - minY - iosBottom - 8.0f);
-			const ImVec2 clampedSize(
-				isLandscape ? maxW : std::min(inital_size.x, maxW),
-				isLandscape ? maxH : std::min(inital_size.y, maxH));
-			const bool splitChanged = isIpad && isLandscape && (std::abs(last_ipad_split_ratio - splitRatio) > 0.002f);
-			const ImGuiCond cond = (!has_layout_orientation || last_is_landscape != isLandscape || splitChanged)
-				? ImGuiCond_Always : ImGuiCond_FirstUseEver;
-			has_layout_orientation = true;
-			last_is_landscape = isLandscape;
-			last_ipad_split_ratio = splitRatio;
-			ImGui::SetNextWindowSize(clampedSize, cond);
-			ImGui::SetNextWindowPos(ImVec2(posX, minY), cond);
-			ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f, 160.0f), ImVec2(FLT_MAX, FLT_MAX));
+			if (studioDocked) {
+				ImGui::SetNextWindowSize(ImVec2(maxW, maxH), ImGuiCond_Always);
+				ImGui::SetNextWindowPos(ImVec2(posX, minY), ImGuiCond_Always);
+				effFlags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
+			} else {
+				const ImVec2 clampedSize(
+					isLandscape ? maxW : std::min(inital_size.x, maxW),
+					isLandscape ? maxH : std::min(inital_size.y, maxH));
+				const bool splitChanged = isIpad && isLandscape && (std::abs(last_ipad_split_ratio - splitRatio) > 0.002f);
+				const ImGuiCond cond = (!has_layout_orientation || last_is_landscape != isLandscape || splitChanged)
+					? ImGuiCond_Always : ImGuiCond_FirstUseEver;
+				has_layout_orientation = true;
+				last_is_landscape = isLandscape;
+				last_ipad_split_ratio = splitRatio;
+				ImGui::SetNextWindowSize(clampedSize, cond);
+				ImGui::SetNextWindowPos(ImVec2(posX, minY), cond);
+				ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f, 160.0f), ImVec2(FLT_MAX, FLT_MAX));
+			}
 		}
 #else
 		ImGui::SetNextWindowSize(inital_size, ImGuiCond_FirstUseEver);
 #endif
 #ifdef CASIOEMU_CORE_WEB
-		if (ImGui::Begin(name, nullptr, flags)) {
+		if (ImGui::Begin(name, nullptr, effFlags)) {
 #else
-		if (ImGui::Begin(name, &open, flags)) {
+		if (ImGui::Begin(name, &open, effFlags)) {
 #endif
 			RenderCore();
 		}
@@ -109,6 +120,7 @@ public:
 	void BringToFront() {
 		open = true;
 		bring_to_front_requested = true;
+		g_activeStudioTab = this;
 	}
 	virtual void RenderCore() = 0;
 	// Optional: navigate the window to a specific memory address. No-op by default.

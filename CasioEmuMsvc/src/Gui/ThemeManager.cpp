@@ -406,7 +406,13 @@ void ThemeManager::UpdateUIScale() {
 		style.WindowPadding.x *= 1.15f;
 	}
 
+#ifdef CASIOEMU_IOS
+	style.TouchExtraPadding = ImVec2(4.0f * touchScale, 4.0f * touchScale);
+	style.ScrollbarSize = std::max(style.ScrollbarSize, 22.0f * touchScale);
+	style.FramePadding.y = std::max(buttonHeight * 0.14f, 6.0f);
+#else
 	style.FramePadding.y = std::max(buttonHeight * 0.1f, 0.85f);
+#endif
 #endif
 }
 
