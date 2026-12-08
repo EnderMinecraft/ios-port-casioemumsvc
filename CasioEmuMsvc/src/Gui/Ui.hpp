@@ -4,6 +4,7 @@
 #include "LabelFile.h"
 #include "ThemeManager.h"
 #include <algorithm>
+#include <cmath>
 #ifdef CASIOEMU_IOS
 #include "Ext/IosPlatform.h"
 #endif
@@ -48,6 +49,7 @@ public:
 	bool bring_to_front_requested = false;
 	bool has_layout_orientation = false;
 	bool last_is_landscape = false;
+	float last_ipad_split_ratio = -1.0f;
 	ImVec2 inital_size;
 	ImGuiWindowFlags flags{};
 
@@ -70,16 +72,20 @@ public:
 			const float minY = std::max(static_cast<float>(top_bar_size) + 4.0f, iosTop + 8.0f);
 			const bool isLandscape = disp.x > disp.y;
 			const float safeW = std::max(240.0f, disp.x - iosLeft - iosRight);
-			const float posX = isLandscape ? (iosLeft + safeW * 0.36f + 8.0f) : (iosLeft + 8.0f);
+			const bool isIpad = casioemu::ios::IsIpad();
+			const float splitRatio = isIpad ? casioemu::ios::GetIpadSplitRatio() : 0.36f;
+			const float posX = isLandscape ? (iosLeft + safeW * splitRatio + (isIpad ? 12.0f : 8.0f)) : (iosLeft + 8.0f);
 			const float maxW = std::max(240.0f, disp.x - iosRight - posX - 8.0f);
 			const float maxH = std::max(200.0f, disp.y - minY - iosBottom - 8.0f);
 			const ImVec2 clampedSize(
 				isLandscape ? maxW : std::min(inital_size.x, maxW),
 				isLandscape ? maxH : std::min(inital_size.y, maxH));
-			const ImGuiCond cond = (!has_layout_orientation || last_is_landscape != isLandscape)
+			const bool splitChanged = isIpad && isLandscape && (std::abs(last_ipad_split_ratio - splitRatio) > 0.002f);
+			const ImGuiCond cond = (!has_layout_orientation || last_is_landscape != isLandscape || splitChanged)
 				? ImGuiCond_Always : ImGuiCond_FirstUseEver;
 			has_layout_orientation = true;
 			last_is_landscape = isLandscape;
+			last_ipad_split_ratio = splitRatio;
 			ImGui::SetNextWindowSize(clampedSize, cond);
 			ImGui::SetNextWindowPos(ImVec2(posX, minY), cond);
 			ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f, 160.0f), ImVec2(FLT_MAX, FLT_MAX));
