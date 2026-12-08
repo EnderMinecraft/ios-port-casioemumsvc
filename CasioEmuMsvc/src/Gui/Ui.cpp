@@ -9,6 +9,7 @@
 #include "CodeViewer.hpp"
 #include "Editors.h"
 #include "HwController.h"
+#include "Models.h"
 #include "Hooks.h"
 #include "Injector.hpp"
 #include "LabelFile.h"
@@ -754,6 +755,63 @@ CodeViewer* test_gui(bool* guiCreated, SDL_Window* wnd, SDL_Renderer* rnd) {
 		};
 		cb.takeScreenshot = []() {
 			if (m_emu) m_emu->screenshot_requested.store(true);
+		};
+		cb.getQrSnapshot = []() -> casioemu::ios::NativeQrSnapshot {
+			casioemu::ios::NativeQrSnapshot out;
+			if (!m_emu) return out;
+			m_emu->qr_code.Poll(*m_emu);
+			const auto qr = m_emu->qr_code.GetState();
+			out.active = qr.Active;
+			out.complete = qr.Complete;
+			out.version = qr.Version;
+			out.data = qr.Data;
+			out.pageData = qr.RealCurrentPageData;
+			return out;
+		};
+		cb.getLabels = []() -> std::vector<casioemu::ios::NativeLabelItem> {
+			std::vector<casioemu::ios::NativeLabelItem> out;
+			if (!m_emu) return out;
+			auto labels = casioemu::GetCommonMemLabels(m_emu->hardware_id);
+			std::sort(labels.begin(), labels.end());
+			for (const auto& lb : labels) {
+				out.push_back({static_cast<uint32_t>(lb.start), lb.desc});
+			}
+			return out;
+		};
+		cb.jumpToAddress = [](uint32_t addr, bool toMemory) {
+			if (toMemory) {
+				UIHelpers::JumpToMemory(addr);
+			} else if (code_viewer) {
+				code_viewer->JumpTo(addr);
+				code_viewer->BringToFront();
+			}
+		};
+		cb.getLogs = []() -> std::string {
+#ifndef TEST_BUILD
+			return g_PluginLoadLog;
+#else
+			return {};
+#endif
+		};
+		cb.getHwState = []() -> casioemu::ios::NativeHwState {
+			casioemu::ios::NativeHwState st;
+			if (m_emu) {
+				st.batteryVoltage = m_emu->BatteryVoltage;
+				st.solarVoltage = m_emu->SolarPanelVoltage;
+			}
+			st.audioEnable = audio_enable;
+			st.residualEnabled = screen_residual_enabled;
+			st.residualAlpha = screen_residual_alpha_scale;
+			return st;
+		};
+		cb.setHwState = [](const casioemu::ios::NativeHwState& st) {
+			if (m_emu) {
+				m_emu->BatteryVoltage = st.batteryVoltage;
+				m_emu->SolarPanelVoltage = st.solarVoltage;
+			}
+			audio_enable = st.audioEnable;
+			screen_residual_enabled = st.residualEnabled;
+			screen_residual_alpha_scale = st.residualAlpha;
 		};
 		g_iosToolCallbacks = cb;
 		g_hasIosToolCallbacks = true;

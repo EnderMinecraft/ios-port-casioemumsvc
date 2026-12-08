@@ -11,6 +11,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <CoreText/CoreText.h>
+#import <CoreImage/CoreImage.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <atomic>
 #include <cmath>
@@ -447,6 +448,334 @@ static NSString* LocalizedSheetString(
 	return [NSString stringWithUTF8String:chosen] ?: @"";
 }
 
+@interface CasioNativeQrViewController : UIViewController
+@end
+
+@implementation CasioNativeQrViewController {
+	UIImageView* _qrImageView;
+	UILabel* _statusLabel;
+	UITextView* _payloadView;
+	std::string _payload;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"QR Code";
+	self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(onDone)];
+
+	_statusLabel = [[UILabel alloc] init];
+	_statusLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+	_statusLabel.textColor = [UIColor secondaryLabelColor];
+	_statusLabel.textAlignment = NSTextAlignmentCenter;
+	_statusLabel.numberOfLines = 2;
+
+	_qrImageView = [[UIImageView alloc] init];
+	_qrImageView.contentMode = UIViewContentModeScaleAspectFit;
+	_qrImageView.backgroundColor = [UIColor whiteColor];
+	_qrImageView.layer.cornerRadius = 12.0;
+	_qrImageView.clipsToBounds = YES;
+	_qrImageView.layer.magnificationFilter = kCAFilterNearest;
+
+	_payloadView = [[UITextView alloc] init];
+	_payloadView.editable = NO;
+	_payloadView.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightRegular];
+	_payloadView.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+	_payloadView.layer.cornerRadius = 10.0;
+
+	UIButton* copyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+	[copyBtn setTitle:@"Copy" forState:UIControlStateNormal];
+	[copyBtn addTarget:self action:@selector(onCopy) forControlEvents:UIControlEventTouchUpInside];
+
+	UIButton* shareBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+	[shareBtn setTitle:@"Share / Open" forState:UIControlStateNormal];
+	[shareBtn addTarget:self action:@selector(onShare) forControlEvents:UIControlEventTouchUpInside];
+
+	UIStackView* btnRow = [[UIStackView alloc] initWithArrangedSubviews:@[copyBtn, shareBtn]];
+	btnRow.axis = UILayoutConstraintAxisHorizontal;
+	btnRow.distribution = UIStackViewDistributionFillEqually;
+	btnRow.spacing = 12.0;
+
+	UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[_statusLabel, _qrImageView, _payloadView, btnRow]];
+	stack.axis = UILayoutConstraintAxisVertical;
+	stack.spacing = 12.0;
+	stack.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:stack];
+
+	UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
+	[NSLayoutConstraint activateConstraints:@[
+		[stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:16.0],
+		[stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16.0],
+		[stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
+		[stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
+		[_qrImageView.heightAnchor constraintEqualToConstant:200.0],
+		[_payloadView.heightAnchor constraintGreaterThanOrEqualToConstant:90.0]
+	]];
+	[self refreshQr];
+}
+
+- (void)refreshQr {
+	casioemu::ios::NativeQrSnapshot qr;
+	if (casioemu::ios::g_toolCallbacks.getQrSnapshot) {
+		qr = casioemu::ios::g_toolCallbacks.getQrSnapshot();
+	}
+	_payload = qr.complete ? qr.data : qr.pageData;
+	_statusLabel.text = [NSString stringWithFormat:@"Status: %@ • Version: %d • Length: %zu",
+	    qr.active ? @"Active" : @"Inactive", qr.version, _payload.size()];
+	NSString* text = [NSString stringWithUTF8String:_payload.c_str()] ?: @"";
+	_payloadView.text = text.length > 0 ? text : @"No QR payload captured yet.";
+	if (text.length > 0) {
+		CIFilter* filter = [CIFilter filterWithName:@"CIQRCodeGenerator"];
+		[filter setValue:[text dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
+		[filter setValue:@"M" forKey:@"inputCorrectionLevel"];
+		CIImage* ci = filter.outputImage;
+		if (ci) {
+			CIImage* scaled = [ci imageByApplyingTransform:CGAffineTransformMakeScale(8.0, 8.0)];
+			_qrImageView.image = [UIImage imageWithCIImage:scaled];
+		}
+	} else {
+		_qrImageView.image = nil;
+	}
+}
+
+- (void)onCopy {
+	if (!_payload.empty()) {
+		[UIPasteboard generalPasteboard].string = [NSString stringWithUTF8String:_payload.c_str()] ?: @"";
+	}
+}
+
+- (void)onShare {
+	if (_payload.empty()) return;
+	NSString* text = [NSString stringWithUTF8String:_payload.c_str()] ?: @"";
+	NSURL* url = [NSURL URLWithString:text];
+	id item = (url && ([[url.scheme lowercaseString] isEqualToString:@"http"] || [[url.scheme lowercaseString] isEqualToString:@"https"])) ? url : text;
+	UIActivityViewController* avc = [[UIActivityViewController alloc] initWithActivityItems:@[item] applicationActivities:nil];
+	if (avc.popoverPresentationController) {
+		avc.popoverPresentationController.sourceView = self.view;
+		avc.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+	}
+	[self presentViewController:avc animated:YES completion:nil];
+}
+
+- (void)onDone { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
+
+@interface CasioNativeLabelsViewController : UITableViewController <UISearchResultsUpdating>
+@end
+
+@implementation CasioNativeLabelsViewController {
+	std::vector<casioemu::ios::NativeLabelItem> _all;
+	std::vector<casioemu::ios::NativeLabelItem> _filtered;
+	UISearchController* _search;
+}
+
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Labels";
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(onDone)];
+	_search = [[UISearchController alloc] initWithSearchResultsController:nil];
+	_search.searchResultsUpdater = self;
+	_search.obscuresBackgroundDuringPresentation = NO;
+	self.navigationItem.searchController = _search;
+	self.navigationItem.hidesSearchBarWhenScrolling = NO;
+	self.definesPresentationContext = YES;
+	if (casioemu::ios::g_toolCallbacks.getLabels) {
+		_all = casioemu::ios::g_toolCallbacks.getLabels();
+	}
+	[self applyFilter];
+}
+
+- (void)applyFilter {
+	_filtered.clear();
+	NSString* q = [_search.searchBar.text lowercaseString] ?: @"";
+	for (const auto& lb : _all) {
+		if (q.length > 0) {
+			NSString* hay = [[NSString stringWithFormat:@"0x%X %s", lb.address, lb.desc.c_str()] lowercaseString];
+			if (![hay containsString:q]) continue;
+		}
+		_filtered.push_back(lb);
+	}
+	[self.tableView reloadData];
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController*)sc { [self applyFilter]; }
+
+- (NSInteger)tableView:(UITableView*)tv numberOfRowsInSection:(NSInteger)section { return static_cast<NSInteger>(_filtered.size()); }
+
+- (UITableViewCell*)tableView:(UITableView*)tv cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [tv dequeueReusableCellWithIdentifier:@"LblCell"];
+	if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"LblCell"];
+	const auto& lb = _filtered[indexPath.row];
+	cell.textLabel.text = [NSString stringWithUTF8String:lb.desc.c_str()] ?: @"Label";
+	cell.detailTextLabel.text = [NSString stringWithFormat:@"0x%X", lb.address];
+	cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightSemibold];
+	return cell;
+}
+
+- (void)tableView:(UITableView*)tv didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+	[tv deselectRowAtIndexPath:indexPath animated:YES];
+	uint32_t addr = _filtered[indexPath.row].address;
+	UIAlertController* ac = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"0x%X", addr] message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	[ac addAction:[UIAlertAction actionWithTitle:@"Jump in CodeViewer" style:UIAlertActionStyleDefault handler:^(UIAlertAction* a) {
+		[self dismissViewControllerAnimated:YES completion:^{
+			if (casioemu::ios::g_toolCallbacks.jumpToAddress) casioemu::ios::g_toolCallbacks.jumpToAddress(addr, false);
+		}];
+	}]];
+	[ac addAction:[UIAlertAction actionWithTitle:@"Jump in Memory" style:UIAlertActionStyleDefault handler:^(UIAlertAction* a) {
+		[self dismissViewControllerAnimated:YES completion:^{
+			if (casioemu::ios::g_toolCallbacks.jumpToAddress) casioemu::ios::g_toolCallbacks.jumpToAddress(addr, true);
+		}];
+	}]];
+	[ac addAction:[UIAlertAction actionWithTitle:@"Copy Address" style:UIAlertActionStyleDefault handler:^(UIAlertAction* a) {
+		[UIPasteboard generalPasteboard].string = [NSString stringWithFormat:@"%X", addr];
+	}]];
+	[ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+	if (ac.popoverPresentationController) {
+		UITableViewCell* cell = [tv cellForRowAtIndexPath:indexPath];
+		ac.popoverPresentationController.sourceView = cell ?: self.view;
+		ac.popoverPresentationController.sourceRect = cell ? cell.bounds : self.view.bounds;
+	}
+	[self presentViewController:ac animated:YES completion:nil];
+}
+
+- (void)onDone { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
+
+@interface CasioNativeLogsViewController : UIViewController
+@end
+
+@implementation CasioNativeLogsViewController {
+	UITextView* _textView;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Logs";
+	self.view.backgroundColor = [UIColor systemBackgroundColor];
+	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(onShare)];
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(onDone)];
+
+	_textView = [[UITextView alloc] init];
+	_textView.editable = NO;
+	_textView.font = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightRegular];
+	_textView.translatesAutoresizingMaskIntoConstraints = NO;
+	std::string logs = casioemu::ios::g_toolCallbacks.getLogs ? casioemu::ios::g_toolCallbacks.getLogs() : "";
+	NSString* ns = [NSString stringWithUTF8String:logs.c_str()] ?: @"";
+	_textView.text = ns.length > 0 ? ns : @"No logs recorded.";
+	[self.view addSubview:_textView];
+	UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
+	[NSLayoutConstraint activateConstraints:@[
+		[_textView.topAnchor constraintEqualToAnchor:safe.topAnchor],
+		[_textView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+		[_textView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+		[_textView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]
+	]];
+}
+
+- (void)onShare {
+	UIActivityViewController* avc = [[UIActivityViewController alloc] initWithActivityItems:@[_textView.text ?: @""] applicationActivities:nil];
+	if (avc.popoverPresentationController) {
+		avc.popoverPresentationController.barButtonItem = self.navigationItem.leftBarButtonItem;
+	}
+	[self presentViewController:avc animated:YES completion:nil];
+}
+
+- (void)onDone { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
+
+@interface CasioNativeHwViewController : UITableViewController
+@end
+
+@implementation CasioNativeHwViewController {
+	casioemu::ios::NativeHwState _st;
+	UISlider* _batSlider;
+	UILabel* _batLabel;
+	UISlider* _solSlider;
+	UILabel* _solLabel;
+	UISwitch* _audioSwitch;
+	UISwitch* _resSwitch;
+	UISlider* _resAlphaSlider;
+	UILabel* _resAlphaLabel;
+}
+
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = @"Hardware";
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(onDone)];
+	if (casioemu::ios::g_toolCallbacks.getHwState) {
+		_st = casioemu::ios::g_toolCallbacks.getHwState();
+	}
+	_batSlider = [[UISlider alloc] init]; _batSlider.minimumValue = 0.0f; _batSlider.maximumValue = 3.0f; _batSlider.value = _st.batteryVoltage;
+	[_batSlider addTarget:self action:@selector(onChanged) forControlEvents:UIControlEventValueChanged];
+	_batLabel = [[UILabel alloc] init]; _batLabel.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightSemibold];
+	_batLabel.text = [NSString stringWithFormat:@"%.2fV", _st.batteryVoltage];
+
+	_solSlider = [[UISlider alloc] init]; _solSlider.minimumValue = 0.0f; _solSlider.maximumValue = 3.0f; _solSlider.value = _st.solarVoltage;
+	[_solSlider addTarget:self action:@selector(onChanged) forControlEvents:UIControlEventValueChanged];
+	_solLabel = [[UILabel alloc] init]; _solLabel.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightSemibold];
+	_solLabel.text = [NSString stringWithFormat:@"%.2fV", _st.solarVoltage];
+
+	_audioSwitch = [[UISwitch alloc] init]; _audioSwitch.on = _st.audioEnable;
+	[_audioSwitch addTarget:self action:@selector(onChanged) forControlEvents:UIControlEventValueChanged];
+
+	_resSwitch = [[UISwitch alloc] init]; _resSwitch.on = _st.residualEnabled;
+	[_resSwitch addTarget:self action:@selector(onChanged) forControlEvents:UIControlEventValueChanged];
+
+	_resAlphaSlider = [[UISlider alloc] init]; _resAlphaSlider.minimumValue = 0.0f; _resAlphaSlider.maximumValue = 2.0f; _resAlphaSlider.value = _st.residualAlpha;
+	[_resAlphaSlider addTarget:self action:@selector(onChanged) forControlEvents:UIControlEventValueChanged];
+	_resAlphaLabel = [[UILabel alloc] init]; _resAlphaLabel.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightSemibold];
+	_resAlphaLabel.text = [NSString stringWithFormat:@"%.2f", _st.residualAlpha];
+}
+
+- (void)onChanged {
+	_st.batteryVoltage = _batSlider.value;
+	_st.solarVoltage = _solSlider.value;
+	_st.audioEnable = _audioSwitch.isOn;
+	_st.residualEnabled = _resSwitch.isOn;
+	_st.residualAlpha = _resAlphaSlider.value;
+	_batLabel.text = [NSString stringWithFormat:@"%.2fV", _st.batteryVoltage];
+	_solLabel.text = [NSString stringWithFormat:@"%.2fV", _st.solarVoltage];
+	_resAlphaLabel.text = [NSString stringWithFormat:@"%.2f", _st.residualAlpha];
+	if (casioemu::ios::g_toolCallbacks.setHwState) casioemu::ios::g_toolCallbacks.setHwState(_st);
+}
+
+- (NSInteger)tableView:(UITableView*)tv numberOfRowsInSection:(NSInteger)section { return 5; }
+
+- (UITableViewCell*)tableView:(UITableView*)tv cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+	UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	auto addSlider = ^(NSString* title, UISlider* sl, UILabel* lbl) {
+		UILabel* t = [[UILabel alloc] init]; t.text = title; t.translatesAutoresizingMaskIntoConstraints = NO;
+		[t setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+		sl.translatesAutoresizingMaskIntoConstraints = NO; lbl.translatesAutoresizingMaskIntoConstraints = NO;
+		[sl removeFromSuperview]; [lbl removeFromSuperview];
+		[cell.contentView addSubview:t]; [cell.contentView addSubview:sl]; [cell.contentView addSubview:lbl];
+		[NSLayoutConstraint activateConstraints:@[
+			[t.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16.0],
+			[t.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+			[sl.leadingAnchor constraintEqualToAnchor:t.trailingAnchor constant:10.0],
+			[sl.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+			[lbl.leadingAnchor constraintEqualToAnchor:sl.trailingAnchor constant:8.0],
+			[lbl.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16.0],
+			[lbl.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+			[lbl.widthAnchor constraintEqualToConstant:48.0]
+		]];
+	};
+	if (indexPath.row == 0) addSlider(@"Battery", _batSlider, _batLabel);
+	else if (indexPath.row == 1) addSlider(@"Solar", _solSlider, _solLabel);
+	else if (indexPath.row == 2) { cell.textLabel.text = @"Audio Output"; cell.accessoryView = _audioSwitch; }
+	else if (indexPath.row == 3) { cell.textLabel.text = @"LCD Residual"; cell.accessoryView = _resSwitch; }
+	else addSlider(@"Residual Alpha", _resAlphaSlider, _resAlphaLabel);
+	return cell;
+}
+
+- (void)onDone { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
+
 @interface CasioToolSheetViewController : UITableViewController
 @end
 
@@ -591,10 +920,24 @@ static int ToolCategoryForName(const std::string& name) {
 		const auto& grp = _toolGroups[sec - 1];
 		if (indexPath.row >= 0 && indexPath.row < static_cast<NSInteger>(grp.size())) {
 			int idx = grp[indexPath.row];
-			if (casioemu::ios::g_toolCallbacks.toggleTool) {
-				casioemu::ios::g_toolCallbacks.toggleTool(idx);
+			const std::string& tname = casioemu::ios::g_toolCallbacks.toolNames[idx];
+			UIViewController* nativeVC = nil;
+			if (!ThemeManager::Instance().Settings().useClassicUi) {
+				if (tname == "QR Code") nativeVC = [[CasioNativeQrViewController alloc] init];
+				else if (tname.find("Label") != std::string::npos) nativeVC = [[CasioNativeLabelsViewController alloc] init];
+				else if (tname.find("Log") != std::string::npos) nativeVC = [[CasioNativeLogsViewController alloc] init];
+				else if (tname == "Hardware") nativeVC = [[CasioNativeHwViewController alloc] init];
 			}
-			[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+			if (nativeVC) {
+				UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:nativeVC];
+				nav.modalPresentationStyle = UIModalPresentationFormSheet;
+				[self presentViewController:nav animated:YES completion:nil];
+			} else {
+				if (casioemu::ios::g_toolCallbacks.toggleTool) {
+					casioemu::ios::g_toolCallbacks.toggleTool(idx);
+				}
+				[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+			}
 		}
 	} else {
 		if (indexPath.row == 0 && casioemu::ios::g_toolCallbacks.closeAllTools) {
