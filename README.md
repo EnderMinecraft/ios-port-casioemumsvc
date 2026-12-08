@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/github/license/EnderMinecraft/ios-port-casioemumsvc)](LICENSE)
 [![Platform](https://img.shields.io/badge/%E2%80%8B-iOS%2014%2B-7f7dff?logo=apple&logoColor=white)]()
 [![Stars](https://img.shields.io/github/stars/EnderMinecraft/ios-port-casioemumsvc)](https://github.com/EnderMinecraft/ios-port-casioemumsvc/stargazers)
-[![Discord](https://img.shields.io/discord/NM39VPdJTf?label=Discord&logo=discord&)](https://discord.gg/NM39VPdJTf)
+[![Discord](https://img.shields.io/discord/dUeJMbTyh?label=Discord&logo=discord&)](https://discord.gg/dUeJMbTyh)
 [![Build iOS IPA](https://github.com/EnderMinecraft/ios-port-casioemumsvc/actions/workflows/build.yml/badge.svg)](https://github.com/EnderMinecraft/ios-port-casioemumsvc/actions/workflows/build.yml)
 </div>
 
