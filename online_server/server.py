@@ -6,6 +6,7 @@ import os
 import secrets
 import struct
 import time
+import zipfile
 from pathlib import Path
 from typing import Dict
 from urllib.parse import urlencode
@@ -115,18 +116,66 @@ def encrypt_model_envelope(device_id: str, wrap_public_b64: str, model_id: str, 
     return b"WCEMDL01" + struct.pack("<I", len(header_bytes)) + header_bytes + ciphertext_and_mac
 
 
+HARDWARE_STARTUP_FILTERS = {
+    3: "ESP",
+    4: "CWX",
+    5: "CWII",
+    6: "Fx5800p",
+    7: "TI",
+    8: "SolarII",
+    9: "EPS6800",
+    10: "EPS6009",
+    11: "EPS9500",
+    12: "EPS6800_W192",
+    13: "TI MV",
+}
+
+
+def read_model_metadata(archive_path: Path, model_id: str) -> dict:
+    meta = {
+        "name": model_id.replace("_", " "),
+        "modelType": "nX-U8",
+        "realHardware": True,
+        "sampleRom": False,
+    }
+    try:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            config_name = next(
+                (n for n in zf.namelist() if n == "config.json" or n.endswith("/config.json")),
+                None,
+            )
+            if not config_name:
+                return meta
+            cfg = json.loads(zf.read(config_name).decode("utf-8"))
+            if not isinstance(cfg, dict):
+                return meta
+            if isinstance(cfg.get("model_name"), str) and cfg["model_name"].strip():
+                meta["name"] = cfg["model_name"].strip()
+            hw_id = cfg.get("hardware_id")
+            if isinstance(hw_id, int) and hw_id in HARDWARE_STARTUP_FILTERS:
+                meta["modelType"] = HARDWARE_STARTUP_FILTERS[hw_id]
+            if "real_hardware" in cfg:
+                meta["realHardware"] = bool(cfg["real_hardware"])
+            if "is_sample_rom" in cfg:
+                meta["sampleRom"] = bool(cfg["is_sample_rom"])
+    except Exception:
+        pass
+    return meta
+
+
 def discover_models():
     """Reads *.zip / *.package / *.casioemu files from MODELS_DIR."""
     entries = []
     for f in sorted(MODELS_DIR.iterdir()):
         if f.is_file() and f.suffix.lower() in {".zip", ".package"}:
             model_id = f.stem
+            meta = read_model_metadata(f, model_id)
             entries.append({
                 "id": model_id,
-                "name": model_id.replace("_", " "),
-                "modelType": "nX-U8",
-                "realHardware": True,
-                "sampleRom": False,
+                "name": meta["name"],
+                "modelType": meta["modelType"],
+                "realHardware": meta["realHardware"],
+                "sampleRom": meta["sampleRom"],
                 "_path": f,
             })
     return entries
