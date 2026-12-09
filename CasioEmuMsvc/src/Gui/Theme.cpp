@@ -1,4 +1,7 @@
 #include "Theme.h"
+#ifdef CASIOEMU_IOS
+#include "Ext/IosPlatform.h"
+#endif
 #include "Peripheral/OrdinaryLcdHistory.hpp"
 #include "FileDialog.hpp"
 #ifndef CASIOEMU_CORE_WEB
@@ -52,6 +55,9 @@ public:
 		if (ImGui::Checkbox("Adaptive (System)", &adaptive)) {
 			settings.followSystemTheme = adaptive;
 			tm.SaveSettings();
+#ifdef CASIOEMU_IOS
+			casioemu::ios::ApplyNativeThemeOverride();
+#endif
 		}
 #endif
 
