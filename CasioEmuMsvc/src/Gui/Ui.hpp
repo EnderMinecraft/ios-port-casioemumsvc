@@ -50,6 +50,7 @@ public:
 	bool has_layout_orientation = false;
 	bool last_is_landscape = false;
 	float last_ipad_split_ratio = -1.0f;
+	float last_top_bar_size = -1.0f;
 	ImVec2 inital_size;
 	ImGuiWindowFlags flags{};
 
@@ -81,11 +82,14 @@ public:
 				isLandscape ? maxW : std::min(inital_size.x, maxW),
 				isLandscape ? maxH : std::min(inital_size.y, maxH));
 			const bool splitChanged = isIpad && isLandscape && (std::abs(last_ipad_split_ratio - splitRatio) > 0.002f);
-			const ImGuiCond cond = (!has_layout_orientation || last_is_landscape != isLandscape || splitChanged)
+			const float curTopBar = static_cast<float>(top_bar_size);
+			const bool topBarChanged = (last_top_bar_size < 0.0f) || (std::abs(last_top_bar_size - curTopBar) > 2.0f);
+			const ImGuiCond cond = (!has_layout_orientation || last_is_landscape != isLandscape || splitChanged || topBarChanged)
 				? ImGuiCond_Always : ImGuiCond_FirstUseEver;
 			has_layout_orientation = true;
 			last_is_landscape = isLandscape;
 			last_ipad_split_ratio = splitRatio;
+			last_top_bar_size = curTopBar;
 			ImGui::SetNextWindowSize(clampedSize, cond);
 			ImGui::SetNextWindowPos(ImVec2(posX, minY), cond);
 			ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f, 160.0f), ImVec2(FLT_MAX, FLT_MAX));
