@@ -176,11 +176,7 @@ static void SetUseIpadUi(bool enabled);
 bool IsSystemDarkMode() {
 	@autoreleasepool {
 		if (@available(iOS 13.0, *)) {
-			UIWindow* keyWindow = FindKeyUIWindow();
-			if (keyWindow) {
-				return keyWindow.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-			}
-			return [UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark;
+			return [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
 		}
 		return false;
 	}
@@ -296,6 +292,41 @@ static std::atomic<bool> g_useIpadUi{false};
 static std::once_flag g_ipadPrefsOnce;
 static std::atomic<bool> g_lastIpadStudioActive{false};
 static std::atomic<bool> g_ipadDividerDragging{false};
+
+void ApplyNativeThemeOverride() {
+	@autoreleasepool {
+		auto& settings = ThemeManager::Instance().Settings();
+		UIUserInterfaceStyle uiStyle = settings.followSystemTheme
+		    ? UIUserInterfaceStyleUnspecified
+		    : (settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
+		void (^applyBlock)(void) = ^{
+			for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
+				if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+				UIWindowScene* ws = (UIWindowScene*)scene;
+				for (UIWindow* w in ws.windows) {
+					w.overrideUserInterfaceStyle = uiStyle;
+				}
+			}
+			if (g_browserNavController) {
+				g_browserNavController.overrideUserInterfaceStyle = uiStyle;
+			}
+			if (g_ipadBrowserHostController) {
+				g_ipadBrowserHostController.overrideUserInterfaceStyle = uiStyle;
+			}
+			if (g_ipadBrowserSplitController) {
+				g_ipadBrowserSplitController.overrideUserInterfaceStyle = uiStyle;
+			}
+			if (g_onlineNavController) {
+				g_onlineNavController.overrideUserInterfaceStyle = uiStyle;
+			}
+		};
+		if ([NSThread isMainThread]) {
+			applyBlock();
+		} else {
+			dispatch_async(dispatch_get_main_queue(), applyBlock);
+		}
+	}
+}
 
 static void EnsureIpadPrefsLoaded() {
 	std::call_once(g_ipadPrefsOnce, []() {
@@ -775,20 +806,11 @@ static NSString* LocalizedSheetString(
 		} else {
 			tm.SetDarkMode();
 		}
-		UIUserInterfaceStyle uiStyle = settings.followSystemTheme
-		    ? UIUserInterfaceStyleUnspecified
-		    : (settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
-		if (casioemu::ios::g_browserNavController) {
-			casioemu::ios::g_browserNavController.overrideUserInterfaceStyle = uiStyle;
-		}
-		if (casioemu::ios::g_ipadBrowserHostController) {
-			casioemu::ios::g_ipadBrowserHostController.overrideUserInterfaceStyle = uiStyle;
-		}
-		if (casioemu::ios::g_ipadBrowserSplitController) {
-			casioemu::ios::g_ipadBrowserSplitController.overrideUserInterfaceStyle = uiStyle;
-		}
+		casioemu::ios::ApplyNativeThemeOverride();
 		if (self.navigationController) {
-			self.navigationController.overrideUserInterfaceStyle = uiStyle;
+			self.navigationController.overrideUserInterfaceStyle = settings.followSystemTheme
+			    ? UIUserInterfaceStyleUnspecified
+			    : (settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
 		}
 		[tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
 	} else if (indexPath.section == 2) {
@@ -3851,6 +3873,7 @@ void ShowNativeModelBrowser(const NativeModelBrowserCallbacks& callbacks) {
 						FinishScreenTransitionOverlay();
 					}];
 				}
+				ApplyNativeThemeOverride();
 			};
 			UIViewController* existing = g_ipadBrowserHostController ?: g_browserNavController;
 			g_browserNavController = nil;
