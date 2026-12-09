@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Dict
 from urllib.parse import urlencode
 
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -86,7 +86,10 @@ def encrypt_model_envelope(device_id: str, wrap_public_b64: str, model_id: str, 
     wrap_key_id = b64url(sha256(wrap_public_b64.encode("utf-8")))
 
     ephemeral_sk = X25519PrivateKey.generate()
-    ephemeral_pk_bytes = ephemeral_sk.public_key().public_bytes_raw()
+    ephemeral_pk_bytes = ephemeral_sk.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
     shared = ephemeral_sk.exchange(X25519PublicKey.from_public_bytes(wrap_pub_bytes))
 
     salt = os.urandom(32)
