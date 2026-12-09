@@ -916,12 +916,24 @@ namespace casioemu {
 			LoadModelClockOverrides();
 			Reload();
 		}
+		~StartupUi() {
+			reload_cancel.store(true, std::memory_order_relaxed);
+			if (reload_thread.joinable()) {
+				reload_thread.join();
+			}
+		}
 		void Reload() {
+			reload_cancel.store(true, std::memory_order_relaxed);
+			if (reload_thread.joinable()) {
+				reload_thread.join();
+			}
+			reload_cancel.store(false, std::memory_order_relaxed);
 			loading = true;
 			std::filesystem::create_directory("models");
-			std::thread thd([&]() {
+			reload_thread = std::thread([this]() {
 				models.clear();
 				for (auto& dir : std::filesystem::directory_iterator("models")) {
+					if (reload_cancel.load(std::memory_order_relaxed)) break;
 					if (dir.path().filename() == ".online") continue;
 					if (dir.is_directory()) {
 						try {
@@ -1038,13 +1050,14 @@ namespace casioemu {
 				}
 				loading = false;
 			});
-			thd.detach();
 		}
 		std::vector<std::string> recently_used{};
 		char search_txt[200]{};
 		const char* current_filter = "##";
 		bool not_show_emu = false;
-		bool loading = false;
+		std::atomic<bool> loading{false};
+		std::atomic<bool> reload_cancel{false};
+		std::thread reload_thread;
 		bool show_shortcut_popup = false;
 		std::filesystem::path shortcut_model_path{};
 		char shortcut_name[260]{};

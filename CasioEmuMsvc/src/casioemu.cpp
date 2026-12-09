@@ -725,6 +725,11 @@ int main(int argc, char* argv[]) {
 #endif
 	emulator.StopExecution();
 	const bool return_to_menu = emulator.ReturnToMenuRequested() && !launched_with_model;
+#ifdef CASIOEMU_IOS
+	if (return_to_menu) {
+		casioemu::ios::ConsumeQuickActionModelPath();
+	}
+#endif
 	if (!no_dbg && guiCreated) {
 		gui_cleanup_session();
 	}
