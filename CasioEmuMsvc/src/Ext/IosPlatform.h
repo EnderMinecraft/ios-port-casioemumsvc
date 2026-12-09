@@ -25,6 +25,7 @@ namespace casioemu::ios {
 	void GetSafeAreaInsets(float& top, float& bottom, float& left, float& right);
 	void ShareFile(const std::string& path);
 	bool IsSystemDarkMode();
+	void ApplyNativeThemeOverride();
 	std::string GetSystemUIFontPath();
 	std::string GetSystemCJKFontPath(const std::string& preference, int* font_no = nullptr);
 	void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks);
