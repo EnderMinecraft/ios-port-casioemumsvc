@@ -2269,6 +2269,7 @@ StartupSelection sui_loop() {
 #ifdef CASIOEMU_IOS
 	bool was_loading_models = ui.loading;
 	casioemu::ios::NativeModelBrowserCallbacks bcb;
+	bool nativeBrowserShown = false;
 	{
 		bcb.getModels = [&ui]() -> std::vector<casioemu::ios::NativeModelEntry> {
 			std::vector<casioemu::ios::NativeModelEntry> out;
@@ -2625,7 +2626,6 @@ StartupSelection sui_loop() {
 		} else {
 			s_autoLaunchedOnce = true;
 		}
-		bool nativeBrowserShown = false;
 		if (!startupLaunchPath.empty() && std::filesystem::exists(startupLaunchPath)) {
 			casioemu::ios::HideNativeModelBrowser(false);
 			bcb.launchModel(startupLaunchPath);
