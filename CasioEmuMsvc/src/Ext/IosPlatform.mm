@@ -12,6 +12,7 @@
 #import <UIKit/UIKit.h>
 #import <CoreText/CoreText.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <objc/runtime.h>
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -328,6 +329,133 @@ void ApplyNativeThemeOverride() {
 	}
 }
 
+static std::mutex g_pendingOpenInMutex;
+static std::string g_pendingOpenInFile;
+static std::mutex g_quickActionMutex;
+static std::string g_pendingQuickActionPath;
+static std::once_flag g_quickActionOnce;
+
+void SetPendingOpenInFile(const std::string& path) {
+	@autoreleasepool {
+		std::string resolved = path;
+		if (resolved.rfind("file://", 0) == 0) {
+			NSString* nsStr = [NSString stringWithUTF8String:resolved.c_str()];
+			NSURL* url = nsStr ? [NSURL URLWithString:nsStr] : nil;
+			if (url && url.path) {
+				resolved = std::string([url.path UTF8String]);
+			}
+		}
+		std::lock_guard<std::mutex> lock(g_pendingOpenInMutex);
+		g_pendingOpenInFile = std::move(resolved);
+	}
+}
+
+std::string ConsumePendingOpenInFile() {
+	std::lock_guard<std::mutex> lock(g_pendingOpenInMutex);
+	std::string out = std::move(g_pendingOpenInFile);
+	g_pendingOpenInFile.clear();
+	return out;
+}
+
+void RegisterLastModelShortcut(const std::string& path, const std::string& name) {
+	@autoreleasepool {
+		if (path.empty()) return;
+		NSString* nsPath = [NSString stringWithUTF8String:path.c_str()];
+		NSString* nsName = (!name.empty() ? [NSString stringWithUTF8String:name.c_str()] : nil) ?: [nsPath lastPathComponent] ?: @"Calculator";
+		if (!nsPath) return;
+		NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];
+		[defs setObject:nsPath forKey:@"CasioLastModelPath"];
+		[defs setObject:nsName forKey:@"CasioLastModelName"];
+		[defs synchronize];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			NSString* prefix = @"Resume";
+			const std::string lang = g_local.GetCurrentLanguage();
+			if (lang.rfind("vi", 0) == 0) prefix = @"Tiếp tục";
+			else if (lang.rfind("zh", 0) == 0) prefix = @"继续";
+			else if (lang.rfind("ja", 0) == 0) prefix = @"再開";
+			else if (lang.rfind("ko", 0) == 0) prefix = @"계속";
+			else if (lang.rfind("ru", 0) == 0) prefix = @"Продолжить";
+			else if (lang.rfind("fr", 0) == 0) prefix = @"Reprendre";
+			else if (lang.rfind("de", 0) == 0) prefix = @"Fortsetzen";
+			else if (lang.rfind("es", 0) == 0) prefix = @"Reanudar";
+			NSString* title = [NSString stringWithFormat:@"%@ %@", prefix, nsName];
+			UIApplicationShortcutIcon* icon = [UIApplicationShortcutIcon iconWithType:UIApplicationShortcutIconTypePlay];
+			UIApplicationShortcutItem* item = [[UIApplicationShortcutItem alloc]
+			    initWithType:@"com.nxu8emuios.resume_last"
+			  localizedTitle:title
+			localizedSubtitle:nil
+			            icon:icon
+			        userInfo:@{@"modelPath": nsPath}];
+			[UIApplication sharedApplication].shortcutItems = @[item];
+		});
+	}
+}
+
+std::string GetLastModelPath() {
+	@autoreleasepool {
+		NSString* nsPath = [[NSUserDefaults standardUserDefaults] stringForKey:@"CasioLastModelPath"];
+		if (!nsPath || nsPath.length == 0) return "";
+		return std::string([nsPath UTF8String]);
+	}
+}
+
+static void HandleShortcutItem(UIApplicationShortcutItem* shortcutItem) {
+	if (!shortcutItem) return;
+	NSString* modelPath = shortcutItem.userInfo[@"modelPath"];
+	if (![modelPath isKindOfClass:[NSString class]] || modelPath.length == 0) {
+		modelPath = [[NSUserDefaults standardUserDefaults] stringForKey:@"CasioLastModelPath"];
+	}
+	if (!modelPath || modelPath.length == 0) return;
+	std::string pathStr([modelPath UTF8String]);
+	{
+		std::lock_guard<std::mutex> lock(g_quickActionMutex);
+		g_pendingQuickActionPath = pathStr;
+	}
+}
+
+static void (*g_origPerformShortcut)(id, SEL, UIApplication*, UIApplicationShortcutItem*, void(^)(BOOL)) = nullptr;
+static void CasioPerformActionForShortcutItem(id self, SEL _cmd, UIApplication* application, UIApplicationShortcutItem* shortcutItem, void (^completionHandler)(BOOL)) {
+	HandleShortcutItem(shortcutItem);
+	if (g_origPerformShortcut) {
+		g_origPerformShortcut(self, _cmd, application, shortcutItem, completionHandler);
+	} else if (completionHandler) {
+		completionHandler(YES);
+	}
+}
+
+void InstallQuickActionHandler() {
+	std::call_once(g_quickActionOnce, []() {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
+			                                                  object:nil
+			                                                   queue:[NSOperationQueue mainQueue]
+			                                              usingBlock:^(NSNotification* note) {
+				UIApplicationShortcutItem* item = note.userInfo[UIApplicationLaunchOptionsShortcutItemKey];
+				if (item) HandleShortcutItem(item);
+			}];
+			id<UIApplicationDelegate> del = [UIApplication sharedApplication].delegate;
+			if (del) {
+				Class cls = object_getClass(del);
+				SEL sel = @selector(application:performActionForShortcutItem:completionHandler:);
+				Method existing = class_getInstanceMethod(cls, sel);
+				if (existing) {
+					g_origPerformShortcut = (void (*)(id, SEL, UIApplication*, UIApplicationShortcutItem*, void(^)(BOOL)))method_getImplementation(existing);
+					method_setImplementation(existing, (IMP)CasioPerformActionForShortcutItem);
+				} else {
+					class_addMethod(cls, sel, (IMP)CasioPerformActionForShortcutItem, "v@:@@?");
+				}
+			}
+		});
+	});
+}
+
+std::string ConsumeQuickActionModelPath() {
+	std::lock_guard<std::mutex> lock(g_quickActionMutex);
+	std::string out = std::move(g_pendingQuickActionPath);
+	g_pendingQuickActionPath.clear();
+	return out;
+}
+
 static void EnsureIpadPrefsLoaded() {
 	std::call_once(g_ipadPrefsOnce, []() {
 		NSUserDefaults* defs = [NSUserDefaults standardUserDefaults];
@@ -621,7 +749,7 @@ static NSString* LocalizedSheetString(
 @end
 
 
-@interface CasioBrowserSettingsViewController : UITableViewController
+@interface CasioBrowserSettingsViewController : UITableViewController <UIDocumentPickerDelegate>
 @property (nonatomic, copy) void (^onSettingsChanged)(void);
 @end
 
@@ -678,7 +806,7 @@ static NSString* LocalizedSheetString(
 
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0) return 3;
-	if (section == 1) return 4;
+	if (section == 1) return 7;
 	return static_cast<NSInteger>(_languages.count);
 }
 
@@ -724,6 +852,35 @@ static NSString* LocalizedSheetString(
 			sw.on = settings.limitEmuSpeed;
 			[sw addTarget:self action:@selector(onToggleLimitSpeed:) forControlEvents:UIControlEventValueChanged];
 			cell.accessoryView = sw;
+		} else if (indexPath.row == 3) {
+			cell.textLabel.text = LocalizedSheetString(nullptr, "Auto-Launch Last Model", "Tự mở máy vừa dùng", "自动启动上次机型", "前回のモデルを自動起動", "마지막 모델 자동 실행", "Автозапуск последней", "Lancer le dernier modèle", "Letztes Modell starten", "Abrir último modelo");
+			UISwitch* sw = [[UISwitch alloc] init];
+			sw.on = settings.autoLaunchLastModel;
+			[sw addTarget:self action:@selector(onToggleAutoLaunch:) forControlEvents:UIControlEventValueChanged];
+			cell.accessoryView = sw;
+		} else if (indexPath.row == 4) {
+			UITableViewCell* vCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+			vCell.selectionStyle = UITableViewCellSelectionStyleNone;
+			vCell.textLabel.text = LocalizedSheetString(nullptr, "UI Scale", "Tỉ lệ giao diện", "界面缩放", "UI スケール", "UI 배율", "Масштаб UI", "Échelle UI", "UI-Skalierung", "Escala UI");
+			float curScale = (settings.scale > 0.1f) ? settings.scale : 1.0f;
+			vCell.detailTextLabel.text = [NSString stringWithFormat:@"%.2f×", curScale];
+			UIStepper* stepper = [[UIStepper alloc] init];
+			stepper.minimumValue = 0.5;
+			stepper.maximumValue = 3.0;
+			stepper.stepValue = 0.1;
+			stepper.value = std::clamp(static_cast<double>(curScale), 0.5, 3.0);
+			[stepper addTarget:self action:@selector(onScaleStepperChanged:) forControlEvents:UIControlEventValueChanged];
+			vCell.accessoryView = stepper;
+			return vCell;
+		} else if (indexPath.row == 5) {
+			UITableViewCell* bgCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+			bgCell.textLabel.text = LocalizedSheetString(nullptr, "Background Image", "Hình nền", "背景图片", "背景画像", "배경 이미지", "Фоновое изображение", "Image de fond", "Hintergrundbild", "Imagen de fondo");
+			BOOL hasBg = std::filesystem::exists(casioemu::ios::GetDocumentsPath() + "/background.jpg");
+			bgCell.detailTextLabel.text = hasBg
+			    ? LocalizedSheetString(nullptr, "Custom", "Tùy chỉnh", "自定义", "カスタム", "사용자 지정", "Своё", "Personnalisée", "Benutzerdef.", "Personalizada")
+			    : LocalizedSheetString(nullptr, "Default", "Mặc định", "默认", "デフォルト", "기본값", "По умолч.", "Par défaut", "Standard", "Predet.");
+			bgCell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+			return bgCell;
 		} else {
 			cell.textLabel.text = @"UI Style";
 			NSString* curTitle = settings.useClassicUi ? @"Classic (ImGui)"
@@ -761,6 +918,49 @@ static NSString* LocalizedSheetString(
 
 - (void)onToggleVibration:(UISwitch*)sender {
 	setting_DisableVibration = !sender.isOn;
+	auto& tm = ThemeManager::Instance();
+	tm.Settings().disableVibration = setting_DisableVibration;
+	tm.SaveSettings();
+}
+
+- (void)onToggleAutoLaunch:(UISwitch*)sender {
+	auto& tm = ThemeManager::Instance();
+	tm.Settings().autoLaunchLastModel = sender.isOn;
+	tm.SaveSettings();
+}
+
+- (void)onScaleStepperChanged:(UIStepper*)sender {
+	float newScale = static_cast<float>(sender.value);
+	auto& tm = ThemeManager::Instance();
+	tm.Settings().scale = newScale;
+	tm.SetFontScale(newScale);
+	tm.RequestFontRebuild();
+	tm.SaveSettings();
+	[self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:4 inSection:1]] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)presentBackgroundPicker {
+	UIDocumentPickerViewController* picker =
+	    [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];
+	picker.allowsMultipleSelection = NO;
+	picker.delegate = self;
+	[self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
+	NSURL* url = urls.firstObject;
+	if (!url || !url.path) return;
+	std::string dest = casioemu::ios::GetDocumentsPath() + "/background.jpg";
+	std::error_code ec;
+	std::filesystem::copy_file(std::filesystem::path([url.path UTF8String]), std::filesystem::path(dest),
+	                           std::filesystem::copy_options::overwrite_existing, ec);
+	if (!ec) {
+		ThemeManager::Instance().RequestBgReload();
+		[self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:5 inSection:1]] withRowAnimation:UITableViewRowAnimationNone];
+	}
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller {
 }
 
 - (void)onToggleLowPower:(UISwitch*)sender {
@@ -813,6 +1013,35 @@ static NSString* LocalizedSheetString(
 			    : (settings.isDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
 		}
 		[tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+	} else if (indexPath.section == 1 && indexPath.row == 5) {
+		std::string bgPath = casioemu::ios::GetDocumentsPath() + "/background.jpg";
+		if (std::filesystem::exists(bgPath)) {
+			UIAlertController* sheet = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+			NSString* chooseTitle = LocalizedSheetString(nullptr, "Choose Image", "Chọn ảnh", "选择图片", "画像を選択", "이미지 선택", "Выбрать", "Choisir une image", "Bild wählen", "Elegir imagen");
+			NSString* resetTitle = LocalizedSheetString(nullptr, "Reset to Default", "Khôi phục mặc định", "恢复默认", "デフォルトに戻す", "기본값으로 재설정", "Сбросить", "Réinitialiser", "Zurücksetzen", "Restablecer");
+			NSString* cancelTitle = LocalizedSheetString(nullptr, "Cancel", "Hủy", "取消", "キャンセル", "취소", "Отмена", "Annuler", "Abbrechen", "Cancelar");
+			__weak CasioBrowserSettingsViewController* weakSelf = self;
+			[sheet addAction:[UIAlertAction actionWithTitle:chooseTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction* _Nonnull a) {
+				CasioBrowserSettingsViewController* s = weakSelf;
+				if (s) [s presentBackgroundPicker];
+			}]];
+			[sheet addAction:[UIAlertAction actionWithTitle:resetTitle style:UIAlertActionStyleDestructive handler:^(UIAlertAction* _Nonnull a) {
+				std::error_code ec;
+				std::filesystem::remove(bgPath, ec);
+				ThemeManager::Instance().RequestBgReload();
+				CasioBrowserSettingsViewController* s = weakSelf;
+				if (s) [s.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:5 inSection:1]] withRowAnimation:UITableViewRowAnimationNone];
+			}]];
+			[sheet addAction:[UIAlertAction actionWithTitle:cancelTitle style:UIAlertActionStyleCancel handler:nil]];
+			if (sheet.popoverPresentationController) {
+				UITableViewCell* cell = [tableView cellForRowAtIndexPath:indexPath];
+				sheet.popoverPresentationController.sourceView = cell ?: tableView;
+				sheet.popoverPresentationController.sourceRect = cell ? cell.bounds : CGRectMake(tableView.bounds.size.width * 0.5, 200, 1, 1);
+			}
+			[self presentViewController:sheet animated:YES completion:nil];
+		} else {
+			[self presentBackgroundPicker];
+		}
 	} else if (indexPath.section == 2) {
 		NSString* code = _languages[indexPath.row][0];
 		std::string codeStr = [code UTF8String];

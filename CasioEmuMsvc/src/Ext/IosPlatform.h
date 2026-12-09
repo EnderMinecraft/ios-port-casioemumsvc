@@ -26,6 +26,12 @@ namespace casioemu::ios {
 	void ShareFile(const std::string& path);
 	bool IsSystemDarkMode();
 	void ApplyNativeThemeOverride();
+	void SetPendingOpenInFile(const std::string& path);
+	std::string ConsumePendingOpenInFile();
+	void RegisterLastModelShortcut(const std::string& path, const std::string& name);
+	std::string GetLastModelPath();
+	void InstallQuickActionHandler();
+	std::string ConsumeQuickActionModelPath();
 	std::string GetSystemUIFontPath();
 	std::string GetSystemCJKFontPath(const std::string& preference, int* font_no = nullptr);
 	void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks);

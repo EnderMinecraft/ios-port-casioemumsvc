@@ -10,6 +10,7 @@
 #endif // !TEST_BUILD
 #include "Gui.h"
 #include "Localization.h"
+#include "Ext/vibration.h"
 #ifdef __ANDROID__
 #include "RuntimeFontGlyphCache.h"
 #endif
@@ -121,6 +122,7 @@ bool EnsureThemeStyleInitialized(ImGuiStyle& style, bool isDark) {
 // 设置持久化
 // ============================================================================
 void ThemeManager::SaveSettings() {
+	m_settings.disableVibration = setting_DisableVibration;
 	std::ofstream file(kThemeSettingsPath, std::ios::binary);
 	if (file.is_open()) {
 		Binary::Write(file, m_settings);
@@ -137,6 +139,7 @@ void ThemeManager::LoadSettings() {
 	if (file.is_open()) {
 		m_settings.Read(file);
 		file.close();
+		setting_DisableVibration = m_settings.disableVibration;
 
 #ifdef CASIOEMU_CORE_WEB
 		if (m_settings.injectionFilePath[0] == '\0' || m_settings.injectionFilePath[0] != '/') {

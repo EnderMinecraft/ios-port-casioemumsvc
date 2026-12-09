@@ -7,7 +7,6 @@
 
 #include "StartupUi.h"
 #ifdef CASIOEMU_IOS
-static std::string g_pending_open_in_file;
 #endif
 #include "OnlineLoopbackServer.h"
 #include "OnlineModelClient.h"
@@ -1589,42 +1588,7 @@ namespace casioemu {
 			static RomPackage current_rp;
 			static bool password_error = false;
 
-#ifdef CASIOEMU_IOS
-			if (!g_pending_open_in_file.empty()) {
-				std::filesystem::path dropped = g_pending_open_in_file;
-				g_pending_open_in_file.clear();
-				try {
-					std::ifstream ifs{dropped, std::ios::binary};
-					if (!ifs) throw std::runtime_error("Cannot open incoming file.");
-					RomPackage rp{};
-					Binary::Read(ifs, rp);
-					if (rp.IsEncrypted) {
-						auto rpPtr = std::make_shared<RomPackage>(std::move(rp));
-						auto promptFn = std::make_shared<std::function<void(const std::string&)>>();
-						*promptFn = [this, rpPtr, dropped, promptFn](const std::string& msg) {
-							casioemu::ios::PromptPassword("", msg, [this, rpPtr, dropped, promptFn](const std::string& pwd) {
-								if (pwd.empty()) return;
-								try {
-									rpPtr->Decrypt(pwd.c_str());
-									std::string unique_dirname = create_unique_directory(dropped.stem().string());
-									rpPtr->ExtractTo("./models/" + unique_dirname);
-									Reload();
-								} catch (const std::exception&) {
-									(*promptFn)("Incorrect password. Please try again:");
-								}
-							});
-						};
-						(*promptFn)("This ROM package is encrypted.");
-					} else {
-						std::string unique_dirname = create_unique_directory(dropped.stem().string());
-						rp.ExtractTo("./models/" + unique_dirname);
-						Reload();
-					}
-				} catch (const std::exception&) {
-					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import Error", "The opened file is not a valid ROM package.", nullptr);
-				}
-			}
-#endif
+
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, buttonHeight * 0.25f));
 			if (ImGui::Button("StartupUI.ImportRomPackage"_lc, ImVec2(buttonWidth, 0))) {
 				SystemDialogs::OpenFileDialog([&](std::filesystem::path f) {
@@ -2186,7 +2150,7 @@ static bool IsPointInStartupScrollableArea(float x, float y) {
 void HandleStartupEvent(const SDL_Event& event) {
 #ifdef CASIOEMU_IOS
 	if (event.type == SDL_DROPFILE && event.drop.file) {
-		g_pending_open_in_file = event.drop.file;
+		casioemu::ios::SetPendingOpenInFile(event.drop.file);
 		SDL_free(event.drop.file);
 		return;
 	}
@@ -2630,7 +2594,18 @@ StartupSelection sui_loop() {
 			if (!ui.loading) ui.Reload();
 			return !ec;
 		};
-		if (!ThemeManager::Instance().Settings().useClassicUi) {
+		static bool s_autoLaunchedOnce = false;
+		std::string startupLaunchPath = casioemu::ios::ConsumeQuickActionModelPath();
+		if (startupLaunchPath.empty() && !s_autoLaunchedOnce && ThemeManager::Instance().Settings().autoLaunchLastModel) {
+			s_autoLaunchedOnce = true;
+			startupLaunchPath = casioemu::ios::GetLastModelPath();
+		} else {
+			s_autoLaunchedOnce = true;
+		}
+		if (!startupLaunchPath.empty() && std::filesystem::exists(startupLaunchPath)) {
+			casioemu::ios::HideNativeModelBrowser(false);
+			bcb.launchModel(startupLaunchPath);
+		} else if (!ThemeManager::Instance().Settings().useClassicUi) {
 			casioemu::ios::ShowNativeModelBrowser(bcb);
 		}
 	}
@@ -2789,6 +2764,16 @@ StartupSelection sui_loop() {
 			casioemu::ios::RefreshNativeModelBrowser();
 		}
 		was_loading_models = ui.loading;
+		{
+			std::string pendingFile = casioemu::ios::ConsumePendingOpenInFile();
+			if (!pendingFile.empty() && bcb.importPackageAtPath) {
+				bcb.importPackageAtPath(pendingFile);
+			}
+			std::string qaPath = casioemu::ios::ConsumeQuickActionModelPath();
+			if (!qaPath.empty() && std::filesystem::exists(qaPath) && bcb.launchModel) {
+				bcb.launchModel(qaPath);
+			}
+		}
 #endif
 		if (!ui.selected_path.empty()) {
 			done = true;
@@ -2820,5 +2805,17 @@ StartupSelection sui_loop() {
 	}
 	IMG_Quit();
 	SDL_Quit();
+#ifdef CASIOEMU_IOS
+	if (!ui.selected_path.empty()) {
+		std::string modelName = ui.selected_path.filename().string();
+		for (const auto& m : ui.models) {
+			if (m.path == ui.selected_path && !m.name.empty()) {
+				modelName = m.name;
+				break;
+			}
+		}
+		casioemu::ios::RegisterLastModelShortcut(ui.selected_path.string(), modelName);
+	}
+#endif
 	return {ui.selected_path.string(), std::move(ui.selected_resources)};
 }

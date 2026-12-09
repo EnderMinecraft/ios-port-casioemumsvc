@@ -263,6 +263,7 @@ int main(int argc, char* argv[]) {
 	chdir(SDL_AndroidGetExternalStoragePath());
 #elif defined(CASIOEMU_IOS)
 	casioemu::ios::SyncBundleResources();
+	casioemu::ios::InstallQuickActionHandler();
 	chdir(casioemu::ios::GetDocumentsPath().c_str());
 #elif defined(__APPLE__)
 	char path[1024];
@@ -565,6 +566,14 @@ int main(int argc, char* argv[]) {
 			continue;
 		}
 		switch (event.type) {
+#ifdef CASIOEMU_IOS
+		case SDL_DROPFILE:
+			if (event.drop.file) {
+				casioemu::ios::SetPendingOpenInFile(event.drop.file);
+				SDL_free(event.drop.file);
+			}
+			break;
+#endif
 		case SDL_WINDOWEVENT:
 			switch (event.window.event) {
 			case SDL_WINDOWEVENT_CLOSE:

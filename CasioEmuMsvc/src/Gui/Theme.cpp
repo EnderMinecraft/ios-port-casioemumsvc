@@ -92,6 +92,8 @@ public:
 			else if (lang.rfind("es", 0) == 0) hapticLabel = "Respuesta háptica";
 			if (ImGui::Checkbox(hapticLabel, &hapticEnabled)) {
 				setting_DisableVibration = !hapticEnabled;
+				settings.disableVibration = setting_DisableVibration;
+				tm.SaveSettings();
 			}
 			bool classicUi = settings.useClassicUi;
 			const char* classicLabel = "Use Classic ImGui UI";
@@ -128,7 +130,10 @@ public:
 			}
 		}
 #elif defined(CASIOEMU_MOBILE)
-		ImGui::Checkbox("Ui.DisableVibration"_lc, &setting_DisableVibration);
+		if (ImGui::Checkbox("Ui.DisableVibration"_lc, &setting_DisableVibration)) {
+			settings.disableVibration = setting_DisableVibration;
+			tm.SaveSettings();
+		}
 #endif
 
 		float currentFontScale = tm.GetFontScale();
