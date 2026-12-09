@@ -937,9 +937,6 @@ namespace casioemu {
 							Model mod{};
 							mod.path = dir;
 							mod.name = mi.model_name;
-							if (auto ait = model_aliases.find(dir.path().filename().string()); ait != model_aliases.end() && !ait->second.empty()) {
-								mod.name = ait->second;
-							}
 							mod.realhw = mi.real_hardware;
 							mod.is_sample_rom = mi.is_sample_rom;
 							mod.enable_new_screen = mi.enable_new_screen;
@@ -1028,6 +1025,9 @@ namespace casioemu {
 									   "[StartupUI][Debug] Name: %s\n"
 									   "[StartupUI][Debug] Type: %s\n",
 									mod.name.c_str(), mod.type.c_str());
+							}
+							if (auto ait = model_aliases.find(dir.path().filename().string()); ait != model_aliases.end() && !ait->second.empty()) {
+								mod.name = ait->second;
 							}
 							models.push_back(mod);
 						}
