@@ -338,7 +338,7 @@ namespace casioemu {
 		#ifdef __EMSCRIPTEN__
 		tick_thread = nullptr;
 		#else
-		const bool limit_spd = ShouldLimitSpeed(ModelDefinition);
+		const bool limit_spd = ShouldLimitSpeed(ModelDefinition) || ThemeManager::Instance().Settings().limitEmuSpeed;
 		if (limit_spd) {
 			tick_thread = new std::thread([this] {
 				auto iteration_end = std::chrono::steady_clock::now();
@@ -362,15 +362,26 @@ namespace casioemu {
 		else {
 			tick_thread = new std::thread([this] {
 				while (1) {
+					bool is_paused = false;
 					{
 						const std::lock_guard execution_lock(access_mx);
 						if (!Running())
 							break;
 						if (reset_requested.exchange(false, std::memory_order_relaxed))
 							chipset.Reset();
-						if (!Paused)
-							Tick();
+						is_paused = Paused.load(std::memory_order_relaxed);
+						if (!is_paused) {
+							for (int batch = 0; batch < 256 && Running() && !Paused.load(std::memory_order_relaxed); ++batch) {
+								if (reset_requested.exchange(false, std::memory_order_relaxed))
+									chipset.Reset();
+								Tick();
+							}
+						}
 					}
+					if (is_paused)
+						std::this_thread::sleep_for(std::chrono::milliseconds(5));
+					else
+						std::this_thread::yield();
 				}
 				});
 			emu_tick_timer_id = SDL_AddTimer(
@@ -524,7 +535,7 @@ namespace casioemu {
 		#ifdef __EMSCRIPTEN__
 			tick_thread = nullptr;
 		#else
-			const bool limit_spd = ShouldLimitSpeed(ModelDefinition);
+			const bool limit_spd = ShouldLimitSpeed(ModelDefinition) || ThemeManager::Instance().Settings().limitEmuSpeed;
 			if (limit_spd) {
 				tick_thread = new std::thread([this] {
 					auto iteration_end = std::chrono::steady_clock::now();
@@ -548,15 +559,26 @@ namespace casioemu {
 			else {
 				tick_thread = new std::thread([this] {
 					while (1) {
+						bool is_paused = false;
 						{
 							const std::lock_guard execution_lock(access_mx);
 							if (!Running())
 								break;
 							if (reset_requested.exchange(false, std::memory_order_relaxed))
 								chipset.Reset();
-							if (!Paused)
-								Tick();
+							is_paused = Paused.load(std::memory_order_relaxed);
+							if (!is_paused) {
+								for (int batch = 0; batch < 256 && Running() && !Paused.load(std::memory_order_relaxed); ++batch) {
+									if (reset_requested.exchange(false, std::memory_order_relaxed))
+										chipset.Reset();
+									Tick();
+								}
+							}
 						}
+						if (is_paused)
+							std::this_thread::sleep_for(std::chrono::milliseconds(5));
+						else
+							std::this_thread::yield();
 					}
 					});
 				emu_tick_timer_id = SDL_AddTimer(
