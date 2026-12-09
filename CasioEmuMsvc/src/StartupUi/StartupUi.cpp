@@ -2185,13 +2185,14 @@ void HandleStartupEvent(const SDL_Event& event) {
 }
 
 StartupSelection sui_loop() {
-	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
-		SDL_Log("SDL_Init failed in StartupUI: %s", SDL_GetError());
-		return {};
+	if ((SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_TIMER) & (SDL_INIT_VIDEO | SDL_INIT_TIMER)) != (SDL_INIT_VIDEO | SDL_INIT_TIMER)) {
+		if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
+			SDL_Log("SDL_Init failed in StartupUI: %s", SDL_GetError());
+			return {};
+		}
 	}
-	if (IMG_Init(IMG_INIT_PNG) != IMG_INIT_PNG) {
+	if ((IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG) != IMG_INIT_PNG) {
 		SDL_Log("IMG_Init failed in StartupUI: %s", IMG_GetError());
-		SDL_Quit();
 		return {};
 	}
 	SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
@@ -2229,8 +2230,6 @@ StartupSelection sui_loop() {
 		SDL_Log("Error creating SDL_Renderer!");
 		if (window2)
 			SDL_DestroyWindow(window2);
-		IMG_Quit();
-		SDL_Quit();
 		return {};
 	}
 	IMGUI_CHECKVERSION();
@@ -2274,6 +2273,7 @@ StartupSelection sui_loop() {
 		bcb.getModels = [&ui]() -> std::vector<casioemu::ios::NativeModelEntry> {
 			std::vector<casioemu::ios::NativeModelEntry> out;
 			if (ui.loading) return out;
+			std::lock_guard<std::mutex> lk(ui.models_mx);
 			out.reserve(ui.models.size());
 			for (const auto& m : ui.models) {
 				casioemu::ios::NativeModelEntry e;
@@ -2459,6 +2459,7 @@ StartupSelection sui_loop() {
 					}
 				}
 
+				std::lock_guard<std::mutex> lk(ui.models_mx);
 				for (auto& m : ui.models) {
 					if (m.path.string() == path) {
 						m.name = newName;
@@ -2557,6 +2558,7 @@ StartupSelection sui_loop() {
 					}
 				}
 				casioemu::SaveModelInfoJson(path, mi);
+				std::lock_guard<std::mutex> lk(ui.models_mx);
 				for (auto& m : ui.models) {
 					if (m.path.string() == path) {
 						m.type = casioemu::HardwareStartupFilter(mi.hardware_id);
@@ -2623,10 +2625,12 @@ StartupSelection sui_loop() {
 		} else {
 			s_autoLaunchedOnce = true;
 		}
+		bool nativeBrowserShown = false;
 		if (!startupLaunchPath.empty() && std::filesystem::exists(startupLaunchPath)) {
 			casioemu::ios::HideNativeModelBrowser(false);
 			bcb.launchModel(startupLaunchPath);
 		} else if (!ThemeManager::Instance().Settings().useClassicUi) {
+			nativeBrowserShown = true;
 			casioemu::ios::ShowNativeModelBrowser(bcb);
 		}
 	}
@@ -2802,12 +2806,16 @@ StartupSelection sui_loop() {
 	}
 #ifdef CASIOEMU_IOS
 	if (!ThemeManager::Instance().Settings().useClassicUi) {
-		casioemu::ios::HideNativeModelBrowser(!ui.selected_path.empty());
+		casioemu::ios::HideNativeModelBrowser(nativeBrowserShown && !ui.selected_path.empty());
 	}
 #endif
 	exited = true;
 	if (t3.joinable()) {
 		t3.join();
+	}
+	ui.reload_cancel.store(true, std::memory_order_relaxed);
+	if (ui.reload_thread.joinable()) {
+		ui.reload_thread.join();
 	}
 	ImGui_ImplSDLRenderer2_Shutdown();
 	ImGui_ImplSDL2_Shutdown();
@@ -2824,15 +2832,16 @@ StartupSelection sui_loop() {
 	else {
 		std::cout << "[Warn] Cannot write to recent.bin.\n";
 	}
-	IMG_Quit();
-	SDL_Quit();
 #ifdef CASIOEMU_IOS
 	if (!ui.selected_path.empty()) {
 		std::string modelName = ui.selected_path.filename().string();
-		for (const auto& m : ui.models) {
-			if (m.path == ui.selected_path && !m.name.empty()) {
-				modelName = m.name;
-				break;
+		{
+			std::lock_guard<std::mutex> lk(ui.models_mx);
+			for (const auto& m : ui.models) {
+				if (m.path == ui.selected_path && !m.name.empty()) {
+					modelName = m.name;
+					break;
+				}
 			}
 		}
 		casioemu::ios::RegisterLastModelShortcut(ui.selected_path.string(), modelName);
