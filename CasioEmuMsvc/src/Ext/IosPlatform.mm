@@ -3799,6 +3799,18 @@ void HideNativeToolPill(bool withSlideTransition) {
 				[g_nativeMenuPillContainer removeFromSuperview];
 				g_nativeMenuPillContainer = nil;
 			}
+			g_ipadPauseButton = nil;
+			g_ipadDockButton = nil;
+			g_ipadSpeedButton = nil;
+			if (g_ipadQuickPillContainer) {
+				[g_ipadQuickPillContainer removeFromSuperview];
+				g_ipadQuickPillContainer = nil;
+			}
+			if (g_ipadSplitDivider) {
+				[g_ipadSplitDivider removeFromSuperview];
+				g_ipadSplitDivider = nil;
+			}
+			g_lastIpadStudioActive.store(false, std::memory_order_relaxed);
 		});
 	}
 }
