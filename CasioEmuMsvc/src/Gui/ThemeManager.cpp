@@ -154,11 +154,16 @@ void ThemeManager::LoadSettings() {
 		}
 
 		m_fontScale = m_settings.scale;
-		if (m_settings.isDarkMode) {
-			SetDarkMode();
-		}
-		else {
-			SetLightMode();
+		const bool effectiveDark =
+#ifdef CASIOEMU_IOS
+		    m_settings.followSystemTheme ? casioemu::ios::IsSystemDarkMode() : m_settings.isDarkMode;
+#else
+		    m_settings.isDarkMode;
+#endif
+		if (ImGui::GetCurrentContext()) {
+			ImGuiStyle styled = effectiveDark ? m_settings.igs_dark : m_settings.igs_light;
+			styled.ScaleAllSizes(m_fontScale);
+			ImGui::GetStyle() = styled;
 		}
 		if (strlen(m_settings.language) > 0) {
 			g_local.ChangeLanguage(m_settings.language);
@@ -167,6 +172,9 @@ void ThemeManager::LoadSettings() {
 			m_fontRebuildRequested = true;
 		}
 	}
+#ifdef CASIOEMU_IOS
+	casioemu::ios::ApplyNativeThemeOverride();
+#endif
 }
 
 // ============================================================================
@@ -201,8 +209,14 @@ void ThemeManager::ProcessFontRebuild() {
 	if (m_fontScale != 0) {
 		ImGuiStyle igs;
 
+		const bool effectiveDark =
+#ifdef CASIOEMU_IOS
+		    m_settings.followSystemTheme ? casioemu::ios::IsSystemDarkMode() : m_settings.isDarkMode;
+#else
+		    m_settings.isDarkMode;
+#endif
 		// Load the user's saved unscaled base style (includes custom sizes + colors)
-		if (m_settings.isDarkMode) {
+		if (effectiveDark) {
 			EnsureThemeStyleInitialized(m_settings.igs_dark, true);
 			igs = m_settings.igs_dark;
 		}
@@ -423,6 +437,9 @@ void ThemeManager::SetLightMode() {
 	m_settings.followSystemTheme = false;
 	m_settings.isDarkMode = false;
 	SaveSettings();
+#ifdef CASIOEMU_IOS
+	casioemu::ios::ApplyNativeThemeOverride();
+#endif
 }
 
 
@@ -436,6 +453,9 @@ void ThemeManager::SetDarkMode() {
 	m_settings.followSystemTheme = false;
 	m_settings.isDarkMode = true;
 	SaveSettings();
+#ifdef CASIOEMU_IOS
+	casioemu::ios::ApplyNativeThemeOverride();
+#endif
 }
 
 void ThemeManager::ApplyDefaultTheme() {
