@@ -12,6 +12,9 @@
 #include "vibration.h"
 #include <ML620Ports.h>
 #include <algorithm>
+#include <atomic>
+#include <memory>
+#include <mutex>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -135,6 +138,11 @@ namespace casioemu {
 		void ReleaseAt(int x, int y, SDL_FingerID fingerId);
 		void PressButtonByCode(uint8_t code);
 		bool TryReleaseButton(Button& button);
+		struct TimerLifetime {
+			std::atomic<bool> alive{true};
+			std::atomic<int> in_flight{0};
+		};
+		std::shared_ptr<TimerLifetime> timer_life = std::make_shared<TimerLifetime>();
 		void ExecuteDelayedRelease(size_t button_index);
 		void SetCoreButtonState(Button& button, bool pressed);
 		void BuildButtonShape(Button& button, const ButtonInfo& info);
@@ -232,17 +240,26 @@ namespace casioemu {
 	};
 	struct DelayedReleaseParam {
 		Keyboard* keyboard;
+		std::shared_ptr<Keyboard::TimerLifetime> life;
 		size_t button_index;
 	};
 
 	Uint32 DelayedReleaseCallback(Uint32 interval, void* param) {
-		auto* p = static_cast<DelayedReleaseParam*>(param);
-		p->keyboard->ExecuteDelayedRelease(p->button_index);
-		delete p;
+		(void)interval;
+		std::unique_ptr<DelayedReleaseParam> p(static_cast<DelayedReleaseParam*>(param));
+		auto life = p->life;
+		if (!life) return 0;
+		life->in_flight.fetch_add(1, std::memory_order_acq_rel);
+		if (life->alive.load(std::memory_order_acquire)) {
+			p->keyboard->ExecuteDelayedRelease(p->button_index);
+		}
+		life->in_flight.fetch_sub(1, std::memory_order_release);
 		return 0; // Don't run again
 	}
 
 	void Keyboard::ExecuteDelayedRelease(size_t button_index) {
+		const std::lock_guard execution_lock(emulator.access_mx);
+		if (!timer_life || !timer_life->alive.load(std::memory_order_acquire)) return;
 		if (button_index >= std::size(buttons)) return;
 		auto& button = buttons[button_index];
 		button.releaseTimer = 0; // timer fired
@@ -271,9 +288,13 @@ namespace casioemu {
 				return false; // Timer already running
 			}
 			size_t button_index = &button - buttons;
-			auto* param = new DelayedReleaseParam{this, button_index};
+			auto* param = new DelayedReleaseParam{this, timer_life, button_index};
 			button.releaseParam = param;
 			button.releaseTimer = SDL_AddTimer(min_press_ms - elapsed, DelayedReleaseCallback, param);
+			if (button.releaseTimer == 0) {
+				delete param;
+				button.releaseParam = nullptr;
+			}
 			return false; // Not released yet
 		}
 
@@ -781,17 +802,24 @@ namespace casioemu {
 	}
 
 	void Keyboard::Uninitialise() {
-		DestroyButtonShapes();
+		if (timer_life) {
+			timer_life->alive.store(false, std::memory_order_release);
+		}
 		for (auto& button : buttons) {
 			if (button.releaseTimer != 0) {
-				SDL_RemoveTimer(button.releaseTimer);
-				button.releaseTimer = 0;
-				if (button.releaseParam) {
+				if (SDL_RemoveTimer(button.releaseTimer) && button.releaseParam) {
 					delete button.releaseParam;
-					button.releaseParam = nullptr;
 				}
+				button.releaseTimer = 0;
+				button.releaseParam = nullptr;
 			}
 		}
+		if (timer_life) {
+			while (timer_life->in_flight.load(std::memory_order_acquire) > 0) {
+				SDL_Delay(1);
+			}
+		}
+		DestroyButtonShapes();
 	}
 
 	void Keyboard::BuildButtonShape(Button& button, const ButtonInfo& info) {
@@ -919,12 +947,11 @@ namespace casioemu {
 	void Keyboard::PressButton(Button& button, bool stick, SDL_FingerID fingerId) {
 		button.pressTime = SDL_GetTicks();
 		if (button.releaseTimer != 0) {
-			SDL_RemoveTimer(button.releaseTimer);
-			button.releaseTimer = 0;
-			if (button.releaseParam) {
+			if (SDL_RemoveTimer(button.releaseTimer) && button.releaseParam) {
 				delete button.releaseParam;
-				button.releaseParam = nullptr;
 			}
+			button.releaseTimer = 0;
+			button.releaseParam = nullptr;
 		}
 		// SDL_Log("PressButton: code %02X, stick %d, fingerId %lld, current button fingerId %lld", button.code, stick, fingerId, button.pressingFingerId);
 

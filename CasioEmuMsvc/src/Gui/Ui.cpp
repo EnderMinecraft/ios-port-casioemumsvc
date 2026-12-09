@@ -809,6 +809,7 @@ namespace UIHelpers {
 void gui_cleanup_session() {
 #ifdef CASIOEMU_IOS
 	g_hasIosToolCallbacks = false;
+	g_iosToolCallbacks = {};
 	casioemu::ios::HideNativeToolPill(!ThemeManager::Instance().Settings().useClassicUi);
 #endif
 #ifndef CASIOEMU_CORE_WEB

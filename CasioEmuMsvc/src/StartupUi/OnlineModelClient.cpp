@@ -255,6 +255,7 @@ namespace casioemu {
 			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
 			curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 10000L);
 			curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
+			curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
 			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWrite);
 			curl_easy_setopt(curl, CURLOPT_WRITEDATA, &result.body);
 			curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, CurlHeader);

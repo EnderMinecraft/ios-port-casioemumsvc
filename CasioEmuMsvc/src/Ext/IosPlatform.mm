@@ -4015,6 +4015,7 @@ void ShowNativeToolPill(const NativeToolMenuCallbacks& callbacks) {
 }
 
 void HideNativeToolPill(bool withSlideTransition) {
+	g_toolCallbacks = {};
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
 			if (withSlideTransition) {
@@ -4187,6 +4188,7 @@ void PromptPassword(const std::string& title, const std::string& message, std::f
 }
 
 void HideNativeModelBrowser(bool withSlideTransition) {
+	g_browserCallbacks = {};
 	@autoreleasepool {
 		dispatch_async(dispatch_get_main_queue(), ^{
 			if (withSlideTransition) {

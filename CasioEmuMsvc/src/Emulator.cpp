@@ -671,6 +671,7 @@ namespace casioemu {
 		switch (event.type) {
 		case SDL_MOUSEBUTTONDOWN:
 		case SDL_MOUSEBUTTONUP:
+			if (emu_rect.w <= 0 || emu_rect.h <= 0) return;
 			event.button.x -= emu_rect.x;
 			event.button.x *= (float)interface_background.dest.w / emu_rect.w;
 			event.button.y -= emu_rect.y;
@@ -678,6 +679,7 @@ namespace casioemu {
 			break;
 		case SDL_FINGERDOWN:
 		case SDL_FINGERUP: {
+			if (emu_rect.w <= 0 || emu_rect.h <= 0) return;
 			// std::swap(event.tfinger.x,event.tfinger.y);
 			int w, h;
 			SDL_GetWindowSize(window, &w, &h);

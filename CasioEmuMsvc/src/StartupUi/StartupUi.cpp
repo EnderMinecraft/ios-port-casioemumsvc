@@ -1,5 +1,6 @@
 // ???
 #include <SDL_rect.h>
+#include <mutex>
 #include "ModelConfig.h"
 #include "json.hpp"
 #include "ModelInfo.h"
@@ -931,7 +932,7 @@ namespace casioemu {
 			loading = true;
 			std::filesystem::create_directory("models");
 			reload_thread = std::thread([this]() {
-				models.clear();
+				std::vector<Model> scanned_models;
 				for (auto& dir : std::filesystem::directory_iterator("models")) {
 					if (reload_cancel.load(std::memory_order_relaxed)) break;
 					if (dir.path().filename() == ".online") continue;
@@ -1012,7 +1013,7 @@ namespace casioemu {
 								if (ri.ok) {
 									mod.version = ri.ver;
 									std::array<char, 8> key{};
-									memcpy(key.data(), mod.version.data(), 6);
+									std::memcpy(key.data(), mod.version.data(), std::min<std::size_t>(6, mod.version.size()));
 									auto iter = RomNames.find(key);
 									if (iter != RomNames.end())
 										mod.name = iter->second;
@@ -1023,7 +1024,9 @@ namespace casioemu {
 									std::array<char, 8> key2{};
 									std::memset(key2.data(), 0, key2.size());
 									std::memcpy(key2.data(), mod.version.data(), std::min<std::size_t>(6, mod.version.size()));
-									mod.id = tohex(*(unsigned long long*)ri.cid, 8);
+									unsigned long long cid_val = 0;
+									std::memcpy(&cid_val, ri.cid, sizeof(cid_val));
+									mod.id = tohex(cid_val, 8);
 									if (ri.type == RomInfo::ES) {
 										auto a = get_pd(mi.pd_value);
 										mod.version += std::string(" (P") + a + ")";
@@ -1040,13 +1043,17 @@ namespace casioemu {
 							if (auto ait = model_aliases.find(dir.path().filename().string()); ait != model_aliases.end() && !ait->second.empty()) {
 								mod.name = ait->second;
 							}
-							models.push_back(mod);
+							scanned_models.push_back(std::move(mod));
 						}
 						catch (const std::exception& e) {
 							std::cerr << "[StartupUI][Error] Failed to load model from " << dir.path().string() << ": " << e.what() << std::endl;
 							continue;
 						}
 					}
+				}
+				if (!reload_cancel.load(std::memory_order_relaxed)) {
+					std::lock_guard<std::mutex> lk(models_mx);
+					models = std::move(scanned_models);
 				}
 				loading = false;
 			});
@@ -1058,6 +1065,7 @@ namespace casioemu {
 		std::atomic<bool> loading{false};
 		std::atomic<bool> reload_cancel{false};
 		std::thread reload_thread;
+		std::mutex models_mx;
 		bool show_shortcut_popup = false;
 		std::filesystem::path shortcut_model_path{};
 		char shortcut_name[260]{};

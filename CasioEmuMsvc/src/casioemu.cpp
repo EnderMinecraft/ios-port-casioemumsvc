@@ -586,7 +586,6 @@ int main(int argc, char* argv[]) {
 					break;
 				}
 				emulator.Shutdown();
-				std::exit(0);
 				break;
 			case SDL_WINDOWEVENT_RESIZED:
 				break;

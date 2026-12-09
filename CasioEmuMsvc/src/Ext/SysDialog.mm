@@ -95,7 +95,7 @@ static UIViewController* CasioEmuTopViewController() {
     return top;
 }
 
-static CasioEmuDocumentPickerDelegate* g_activePickerDelegate = nil;
+static NSMutableSet<CasioEmuDocumentPickerDelegate*>* g_activePickerDelegates = nil;
 
 void SystemDialogs::OpenFileDialog(std::function<void(std::filesystem::path)> callback) {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -105,10 +105,12 @@ void SystemDialogs::OpenFileDialog(std::function<void(std::filesystem::path)> ca
             UIDocumentPickerViewController* picker =
                 [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
             picker.allowsMultipleSelection = NO;
+            if (!g_activePickerDelegates) g_activePickerDelegates = [NSMutableSet set];
             CasioEmuDocumentPickerDelegate* delegate = [[CasioEmuDocumentPickerDelegate alloc] init];
-            g_activePickerDelegate = delegate;
+            [g_activePickerDelegates addObject:delegate];
+            __weak CasioEmuDocumentPickerDelegate* weakDelegate = delegate;
             delegate.completion = ^(NSURL* _Nullable url) {
-                g_activePickerDelegate = nil;
+                if (weakDelegate) [g_activePickerDelegates removeObject:weakDelegate];
                 if (!url) return;
                 NSString* docs = [NSString stringWithUTF8String:casioemu::ios::GetDocumentsPath().c_str()];
                 NSString* importsDir = [docs stringByAppendingPathComponent:@"imports"];
@@ -137,7 +139,19 @@ void SystemDialogs::SaveFileDialog(std::string preferred_name, std::function<voi
         if (filename.empty()) {
             filename = "export.bin";
         }
-        callback(exportsDir / filename);
+        std::filesystem::path target = exportsDir / filename;
+        if (std::filesystem::exists(target, ec)) {
+            std::string stem = filename.stem().string();
+            std::string ext = filename.extension().string();
+            for (int n = 1; n < 10000; ++n) {
+                std::filesystem::path candidate = exportsDir / (stem + " (" + std::to_string(n) + ")" + ext);
+                if (!std::filesystem::exists(candidate, ec)) {
+                    target = candidate;
+                    break;
+                }
+            }
+        }
+        callback(target);
     }
 }
 
@@ -149,10 +163,12 @@ void SystemDialogs::OpenFolderDialog(std::function<void(std::filesystem::path)> 
             UIDocumentPickerViewController* picker =
                 [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder] asCopy:NO];
             picker.allowsMultipleSelection = NO;
+            if (!g_activePickerDelegates) g_activePickerDelegates = [NSMutableSet set];
             CasioEmuDocumentPickerDelegate* delegate = [[CasioEmuDocumentPickerDelegate alloc] init];
-            g_activePickerDelegate = delegate;
+            [g_activePickerDelegates addObject:delegate];
+            __weak CasioEmuDocumentPickerDelegate* weakDelegate = delegate;
             delegate.completion = ^(NSURL* _Nullable url) {
-                g_activePickerDelegate = nil;
+                if (weakDelegate) [g_activePickerDelegates removeObject:weakDelegate];
                 if (!url) return;
                 BOOL scoped = [url startAccessingSecurityScopedResource];
                 NSFileCoordinator* coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
