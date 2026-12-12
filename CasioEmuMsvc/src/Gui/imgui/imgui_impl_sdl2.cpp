@@ -113,6 +113,7 @@ struct ImGui_ImplSDL2_Data
     int             PendingMouseLeaveFrame;
     char*           ClipboardTextData;
     bool            MouseCanUseGlobalState;
+    int             ImeStopPendingFrames;
 
     ImGui_ImplSDL2_Data()   { memset((void*)this, 0, sizeof(*this)); }
 };
@@ -144,19 +145,16 @@ static void ImGui_ImplSDL2_SetClipboardText(void*, const char* text)
 // Note: native IME will only display if user calls SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1") _before_ SDL_CreateWindow().
 static void ImGui_ImplSDL2_SetPlatformImeData(ImGuiContext*,ImGuiViewport*, ImGuiPlatformImeData* data)
 {
+    ImGui_ImplSDL2_Data* bd = ImGui_ImplSDL2_GetBackendData();
     if (data->WantVisible)
     {
-        /*SDL_Rect r;
-        r.x = (int)data->InputPos.x;
-        r.y = (int)data->InputPos.y;
-        r.w = 1;
-        r.h = (int)data->InputLineHeight;
-        SDL_SetTextInputRect(&r);*/
+        if (bd)
+            bd->ImeStopPendingFrames = 0;
         SDL_StartTextInput();
     } else {
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-        if (SDL_IsTextInputActive())
-            SDL_StopTextInput();
+        if (bd && SDL_IsTextInputActive())
+            bd->ImeStopPendingFrames = 4;
 #endif
     }
 }
@@ -655,6 +653,16 @@ void ImGui_ImplSDL2_NewFrame()
 
     // Update game controllers (if enabled and available)
     ImGui_ImplSDL2_UpdateGamepads();
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (bd->ImeStopPendingFrames > 0)
+    {
+        if (io.WantTextInput)
+            bd->ImeStopPendingFrames = 0;
+        else if (--bd->ImeStopPendingFrames == 0 && SDL_IsTextInputActive())
+            SDL_StopTextInput();
+    }
+#endif
 }
 
 //-----------------------------------------------------------------------------
